@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     private sealed record CapabilitySection(CapabilityKind Kind, string Title, string Subtitle, string Icon,
         string Ink, string Tint, string Outline, int Count, Capability[] Items)
     {
+        public bool IsExpanded { get; set; } = true;
+
         internal static CapabilitySection Create(CapabilityKind kind, Capability[] items, int? count = null) => kind switch
         {
             CapabilityKind.Spec => new(kind, "Spec · 规范", "项目约定、流程和验收标准",
@@ -42,6 +44,12 @@ public partial class MainWindow : Window
     }
     private Capability[] _common = Array.Empty<Capability>();
     private Capability[] _domain = Array.Empty<Capability>();
+    private CapabilitySection[] _commonSections = Array.Empty<CapabilitySection>();
+    private CapabilitySection[] _domainSections = Array.Empty<CapabilitySection>();
+
+    private static CapabilitySection[] GroupCapabilities(Capability[] capabilities) =>
+        capabilities.GroupBy(item => item.Kind).OrderBy(group => group.Key)
+            .Select(group => CapabilitySection.Create(group.Key, group.ToArray())).ToArray();
     private readonly Dictionary<string, CheckBox> _tools = new();
     private readonly Dictionary<(CapabilityKind Kind, string Id), (CheckBox Box, string Title)> _optional = new();
     private readonly string? _root;
@@ -307,16 +315,22 @@ public partial class MainWindow : Window
             _targetVersion = r.Version;
             _commonVersion = catalog.CommonVersion;
             (_common, _domain) = (info.Common, info.Domain);
+            _commonSections = GroupCapabilities(_common);
+            _domainSections = GroupCapabilities(_domain);
             _optional.Clear();
             SkillsPanel.Children.Clear();
             var selectedClients = SelectedTools();
             foreach (var group in info.Optional.GroupBy(item => item.Card.Kind))
             {
                 var cards = group.ToArray();
-                SkillsPanel.Children.Add(new ContentControl {
-                    Content = CapabilitySection.Create(group.Key, cards.Select(x => x.Card).ToArray()),
-                    ContentTemplate = (DataTemplate)FindResource("CapabilityHeading")
-                });
+                var section = CapabilitySection.Create(group.Key, cards.Select(x => x.Card).ToArray());
+                var choices = new StackPanel();
+                var expander = new Expander {
+                    Header = section, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
+                    Style = (Style)FindResource("CapabilityExpander"), IsExpanded = true, Content = choices
+                };
+                System.Windows.Automation.AutomationProperties.SetName(expander, section.Title);
+                SkillsPanel.Children.Add(expander);
                 foreach (var option in cards)
                 {
                     var (id, card) = option;
@@ -339,7 +353,7 @@ public partial class MainWindow : Window
                     box.Checked += Changed;
                     box.Unchecked += Changed;
                     _optional.Add((card.Kind, id), (box, card.Title));
-                    SkillsPanel.Children.Add(box);
+                    choices.Children.Add(box);
                 }
             }
         }
@@ -379,9 +393,8 @@ public partial class MainWindow : Window
         ReportPage.Visibility = _wizard.Step >= Step.Review ? Visibility.Visible : Visibility.Collapsed;
         ReviewSummary.Visibility = _wizard.Step == Step.Review ? Visibility.Visible : Visibility.Collapsed;
         var capabilities = _wizard.Step == Step.Common ? _common : _domain;
-        CoreCapabilities.ItemsSource = capabilities.GroupBy(item => item.Kind).OrderBy(group => group.Key)
-            .Select(group => CapabilitySection.Create(group.Key, group.ToArray())).ToArray();
-        OptionalHeading.Visibility = Visibility.Collapsed;
+        var sections = _wizard.Step == Step.Common ? _commonSections : _domainSections;
+        if (!ReferenceEquals(CoreCapabilities.ItemsSource, sections)) CoreCapabilities.ItemsSource = sections;
         var toolCount = capabilities.Count(x => x.Kind == CapabilityKind.Tool);
         var deployCount = capabilities.Length - toolCount;
         CoreCount.Text = capabilities.Length == 0 ? "这里没有额外能力，可以直接继续。" :
@@ -693,6 +706,7 @@ public partial class MainWindow : Window
             UpdateLayout();
             if (PageTitle.Text != Copy("commonTitle","公共能力") || CoreCapabilities.Items.Cast<CapabilitySection>().Sum(g => g.Items.Length) != _common.Length)
                 throw new InvalidOperationException("公共能力页未正确加载。");
+            VerifyCoreGroupFolding();
             ShowStep(Step.Domain);
             UpdateLayout();
             if (PageTitle.Text != Copy("domainTitle","领域能力") || CoreCapabilities.Items.Cast<CapabilitySection>().Sum(g => g.Items.Length) != _domain.Length)
@@ -704,15 +718,63 @@ public partial class MainWindow : Window
                     (item.Kind != CapabilityKind.Spec && string.IsNullOrWhiteSpace(item.OriginalName))))
                     throw new InvalidOperationException("能力分组或原名不正确。");
             }
+            VerifyCoreGroupFolding();
             ShowStep(Step.Optional);
             UpdateLayout();
-            if (PageTitle.Text != Copy("optionalTitle","可选能力") || SkillsPanel.Children.OfType<CheckBox>().Count() != _optional.Count ||
-                SkillsPanel.Children.OfType<ContentControl>().Count(x => x.Content is CapabilitySection) != _optional.Keys.Select(x => x.Kind).Distinct().Count() ||
-                SkillsPanel.Children.OfType<CheckBox>().Any(box => box.Content is not StackPanel panel ||
-                    panel.Children.Count != 3 || panel.Children[1] is not TextBlock { Text.Length: > 0 }))
+            var groups = SkillsPanel.Children.OfType<Expander>().ToArray();
+            var boxes = groups.SelectMany(group => ((StackPanel)group.Content).Children.OfType<CheckBox>()).ToArray();
+            if (PageTitle.Text != Copy("optionalTitle","可选能力") || boxes.Length != _optional.Count ||
+                groups.Length != _optional.Keys.Select(x => x.Kind).Distinct().Count() ||
+                boxes.Any(box => box.Content is not StackPanel panel || panel.Children.Count != 3 ||
+                    panel.Children[1] is not TextBlock { Text.Length: > 0 }))
                 throw new InvalidOperationException("可选能力页未正确加载。");
+            foreach (var group in groups)
+            {
+                var option = ((StackPanel)group.Content).Children.OfType<CheckBox>().First();
+                var previous = option.IsChecked;
+                option.IsChecked = true;
+                VerifyGroupToggle(group);
+                if (option.IsChecked != true) throw new InvalidOperationException("折叠分组丢失可选能力的勾选状态。");
+                option.IsChecked = previous;
+            }
         }
         VerifyConflictLayout();
+    }
+
+    private void VerifyCoreGroupFolding()
+    {
+        for (var i = 0; i < CoreCapabilities.Items.Count; i++)
+        {
+            var presenter = (ContentPresenter?)CoreCapabilities.ItemContainerGenerator.ContainerFromIndex(i)
+                ?? throw new InvalidOperationException("能力列表未实例化。");
+            var group = presenter.ContentTemplate?.FindName("CapabilityGroup", presenter) as Expander
+                ?? throw new InvalidOperationException("能力组未使用可折叠容器。");
+            VerifyGroupToggle(group);
+            group.SetCurrentValue(Expander.IsExpandedProperty, false);
+            group.GetBindingExpression(Expander.IsExpandedProperty)?.UpdateSource();
+            if (((CapabilitySection)group.Header).IsExpanded)
+                throw new InvalidOperationException("返回页面时不能保留能力组展开状态。");
+            group.SetCurrentValue(Expander.IsExpandedProperty, true);
+            group.GetBindingExpression(Expander.IsExpandedProperty)?.UpdateSource();
+        }
+    }
+
+    private static void VerifyGroupToggle(Expander group)
+    {
+        group.ApplyTemplate();
+        var toggle = group.Template.FindName("GroupToggle", group) as System.Windows.Controls.Primitives.ToggleButton;
+        var content = group.Template.FindName("GroupContent", group) as ContentPresenter;
+        if (toggle == null || content == null || !group.IsExpanded || content.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("能力组应默认展开。");
+        var peer = new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(toggle);
+        var automation = (System.Windows.Automation.Provider.IToggleProvider?)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)
+            ?? throw new InvalidOperationException("分组标题无法通过辅助功能切换。");
+        automation.Toggle();
+        if (group.IsExpanded || content.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("点击标题应收起能力组。");
+        automation.Toggle();
+        if (!group.IsExpanded || content.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("再次点击标题应展开能力组。");
     }
 
     private void VerifyConflictLayout()

@@ -5,9 +5,57 @@
  WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14"
  Background="{StaticResource Paper}" Foreground="{StaticResource Ink}" UseLayoutRounding="True" SnapsToDevicePixels="True" Closing="OnClosing">
  <Window.Resources>
+  <Style x:Key="CapabilityExpander" TargetType="{x:Type Expander}">
+   <Setter Property="IsTabStop" Value="False"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Margin" Value="0,0,0,12"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="{x:Type Expander}">
+      <StackPanel>
+       <ToggleButton x:Name="GroupToggle" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                     IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                     AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}"
+                     AutomationProperties.HelpText="展开或收起此能力分组" Cursor="Hand"
+                     FocusVisualStyle="{StaticResource FocusRing}">
+        <ToggleButton.Template>
+         <ControlTemplate TargetType="{x:Type ToggleButton}">
+          <Border x:Name="HitSurface" Background="Transparent" CornerRadius="{StaticResource InsetRadius}">
+           <ContentPresenter ContentSource="Content" HorizontalAlignment="Stretch"/>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HitSurface" Property="Opacity" Value=".88"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </ToggleButton.Template>
+       </ToggleButton>
+       <ContentPresenter x:Name="GroupContent" ContentSource="Content"
+                         HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Visibility="Collapsed"/>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsExpanded" Value="True"><Setter TargetName="GroupContent" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <DataTemplate x:Key="CapabilityHeading">
    <Border Style="{StaticResource CardShell}" Background="{Binding Tint}" BorderBrush="{Binding Outline}" Padding="10,8" Margin="0,0,0,8">
     <DockPanel LastChildFill="True">
+     <Path DockPanel.Dock="Right" Width="11" Height="7" Margin="10,0,3,0" Stretch="Uniform"
+           Data="M1,1 L6,6 11,1" Stroke="{Binding Ink}" StrokeThickness="1.55" StrokeLineJoin="Round"
+           StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" RenderTransformOrigin=".5,.5">
+      <Path.Style>
+       <Style TargetType="{x:Type Path}">
+        <Setter Property="RenderTransform"><Setter.Value><RotateTransform Angle="-90"/></Setter.Value></Setter>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}" Value="True">
+          <Setter Property="RenderTransform"><Setter.Value><RotateTransform Angle="0"/></Setter.Value></Setter>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Path.Style>
+     </Path>
      <Border DockPanel.Dock="Left" Width="29" Height="29" CornerRadius="{StaticResource InsetRadius}" Background="{StaticResource Paper}" Margin="0,0,9,0">
       <Path Data="{Binding Icon}" Stroke="{Binding Ink}" StrokeThickness="1.35" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
@@ -128,17 +176,16 @@
       <ItemsControl x:Name="CoreCapabilities">
        <ItemsControl.ItemTemplate>
         <DataTemplate>
-         <StackPanel Margin="0,0,0,12">
-          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CapabilityHeading}"/>
+           <Expander x:Name="CapabilityGroup" Style="{StaticResource CapabilityExpander}" Header="{Binding}" HeaderTemplate="{StaticResource CapabilityHeading}"
+                     IsExpanded="{Binding IsExpanded, Mode=TwoWay}" AutomationProperties.Name="{Binding Title}">
           <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource CapabilityCard}"/>
-         </StackPanel>
+           </Expander>
         </DataTemplate>
        </ItemsControl.ItemTemplate>
       </ItemsControl>
      </StackPanel>
      <StackPanel x:Name="SkillPage" Visibility="Collapsed">
       <TextBlock x:Name="SkillCount" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite"/>
-      <ContentControl x:Name="OptionalHeading" ContentTemplate="{StaticResource CapabilityHeading}"/>
       <StackPanel x:Name="SkillsPanel" AutomationProperties.Name="可选能力列表"/>
      </StackPanel>
     </StackPanel>
