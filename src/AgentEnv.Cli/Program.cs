@@ -32,7 +32,14 @@ internal static class Entry
                     """);
                 return 0;
             }
-            if (argv is ["--version"]) { Console.WriteLine("AgentEnv 0.1.0 (protocol 1)"); return 0; }
+            if (argv is ["--version"])
+            {
+                var assembly = System.Reflection.Assembly.GetExecutingAssembly();
+                var version = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+', 2)[0];
+                Console.WriteLine($"AgentEnv {version} (protocol {Protocol})");
+                return 0;
+            }
             var command = argv[0] == "preview" ? "plan" : argv[0];
             if (command is not ("list" or "plan" or "apply" or "install" or "doctor"))
                 throw new ArgumentException("未知命令；运行 agentenv --help 查看用法。");
