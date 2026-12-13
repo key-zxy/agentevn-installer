@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="agentenv" />
+    <InternalsVisibleTo Include="agentenv-installer" />
+    <InternalsVisibleTo Include="AgentEnv.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IncludeBundledClients)' != 'false'">
+    <EmbeddedResource Include="clients\**\icon.png;clients\**\adapter.json"
+        LogicalName="AgentEnv.Clients.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IncludeBundledClients)' == 'false'">
+    <Compile Remove="clients\**\*.cs" />
+  </ItemGroup>
+</Project>

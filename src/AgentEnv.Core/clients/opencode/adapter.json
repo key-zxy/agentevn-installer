@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "opencode",
+  "label": "OpenCode",
+  "skillsDir": ".agents/skills",
+  "mcpPath": "opencode.json",
+  "alternateMcpPath": "opencode.jsonc",
+  "mcpFormat": "open-code-json",
+  "codec": "bundled/opencode",
+  "order": 4
+}

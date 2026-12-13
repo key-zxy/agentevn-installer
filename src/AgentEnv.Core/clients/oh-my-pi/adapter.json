@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "oh-my-pi",
+  "label": "Oh My Pi",
+  "skillsDir": ".agents/skills",
+  "mcpPath": ".omp/mcp.json",
+  "mcpFormat": "json-stdio",
+  "codec": "bundled/oh-my-pi",
+  "order": 2
+}

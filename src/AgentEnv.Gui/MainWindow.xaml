@@ -1,0 +1,211 @@
+<Window x:Class="AgentEnv.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="AgentEnv 环境部署器" Icon="Branding/AgentEnv.ico" Width="880" Height="700" MinWidth="660" MinHeight="530"
+ WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14"
+ Background="{StaticResource Paper}" Foreground="{StaticResource Ink}" UseLayoutRounding="True" SnapsToDevicePixels="True" Closing="OnClosing">
+ <Window.Resources>
+  <DataTemplate x:Key="CapabilityHeading">
+   <Border Style="{StaticResource CardShell}" Background="{Binding Tint}" BorderBrush="{Binding Outline}" Padding="10,8" Margin="0,0,0,8">
+    <DockPanel LastChildFill="True">
+     <Border DockPanel.Dock="Left" Width="29" Height="29" CornerRadius="{StaticResource InsetRadius}" Background="{StaticResource Paper}" Margin="0,0,9,0">
+      <Path Data="{Binding Icon}" Stroke="{Binding Ink}" StrokeThickness="1.35" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat={}{0} 项}" Foreground="{Binding Ink}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11"/>
+     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Title}" Foreground="{Binding Ink}" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource InkMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+  </DataTemplate>
+  <DataTemplate x:Key="CapabilityCard">
+   <Border Style="{StaticResource CardShell}" Margin="0,0,0,8" MinHeight="64">
+    <DockPanel LastChildFill="True">
+     <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" CornerRadius="{StaticResource PillRadius}" Padding="8,4" VerticalAlignment="Top" Margin="12,0,0,0">
+      <TextBlock Text="{Binding Badge}" FontSize="11" Foreground="{StaticResource InkMuted}"/>
+     </Border>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding OriginalName}">
+       <TextBlock.Style>
+        <Style TargetType="TextBlock" BasedOn="{StaticResource IdentifierText}">
+         <Style.Triggers><DataTrigger Binding="{Binding OriginalName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+        </Style>
+       </TextBlock.Style>
+      </TextBlock>
+      <TextBlock Text="{Binding Description}" Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,0"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+  </DataTemplate>
+ </Window.Resources>
+ <Grid Background="{StaticResource Surface}">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Background="{StaticResource Paper}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1" Padding="24,14">
+   <StackPanel>
+   <DockPanel>
+    <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" BorderBrush="{StaticResource Hairline}" BorderThickness="1"
+            CornerRadius="{StaticResource PillRadius}" Padding="10,4" VerticalAlignment="Center" Margin="8,0,0,0">
+     <TextBlock x:Name="StepLabel" Foreground="{StaticResource InkMuted}" FontSize="12" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+    </Border>
+    <DockPanel VerticalAlignment="Center">
+     <Grid Width="36" Height="36">
+      <Viewbox x:Name="DefaultBrandGlyph" AutomationProperties.Name="AgentEnv">
+       <Canvas Width="64" Height="64" ClipToBounds="True">
+        <Path Fill="#112B49" Data="M4,41 L32,54 L60,41 V45 Q60,48 56,50 L36,60 Q32,62 28,60 L8,50 Q4,48 4,45 Z"/>
+        <Path Fill="#0BB9A4" Data="M4,30 L32,43 L60,30 V34 Q60,37 56,39 L36,49 Q32,51 28,49 L8,39 Q4,37 4,34 Z"/>
+        <Path Fill="#173858" Data="M4,18 Q4,15 8,13 L28,3 Q32,1 36,3 L56,13 Q60,15 60,18 V23 Q60,26 56,28 L36,38 Q32,40 28,38 L8,28 Q4,26 4,23 Z"/>
+        <Path x:Name="BrandPrompt" Fill="#FFFFFF" Data="M21,12 Q22,10 24,11 L32,17 Q34,19 32,21 L24,27 Q22,28 21,26 Q20,24 22,23 L27,19 L22,15 Q20,14 21,12 Z"><Path.RenderTransform><TranslateTransform x:Name="BrandPromptOffset"/></Path.RenderTransform></Path>
+        <Path Fill="#5FF2CE" Data="M35,23 H44 Q46,23 46,25 Q46,27 44,27 H35 Q33,27 33,25 Q33,23 35,23 Z"/>
+       </Canvas>
+      </Viewbox>
+      <Image x:Name="BrandLogo" Visibility="Collapsed" AutomationProperties.Name="项目标识"/>
+     </Grid>
+     <TextBlock x:Name="BrandTitle" FontSize="16" TextTrimming="CharacterEllipsis" Text="AgentEnv 环境部署器" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+    </DockPanel>
+   </DockPanel>
+   <ItemsControl x:Name="StepDots" Margin="0,12,0,0" MaxWidth="714">
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate>
+     <DataTemplate>
+      <StackPanel Margin="2,0">
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+        <Border Background="{Binding Fill}" CornerRadius="10" Width="20" Height="20">
+         <TextBlock Text="{Binding Marker}" Foreground="{Binding NumberInk}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"/>
+        </Border>
+        <TextBlock Text="{Binding Label}" Foreground="{Binding LabelInk}" FontWeight="SemiBold" Margin="4,0,0,0" FontSize="12" VerticalAlignment="Center"/>
+       </StackPanel>
+       <Border Background="{Binding Line}" Height="3" CornerRadius="2" Margin="0,8,0,0"/>
+      </StackPanel>
+     </DataTemplate>
+    </ItemsControl.ItemTemplate>
+   </ItemsControl>
+   </StackPanel>
+  </Border>
+  <ScrollViewer x:Name="BodyScroll" Grid.Row="1" Margin="0,0,5,0" VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+   <StackPanel MaxWidth="714" Margin="24,20,19,24">
+    <StackPanel x:Name="ConfigurePage">
+     <TextBlock x:Name="PageTitle" Style="{StaticResource TitleText}"/>
+     <TextBlock x:Name="PageDescription" Style="{StaticResource Secondary}" Margin="0,7,0,22"/>
+     <StackPanel x:Name="RolePage">
+      <Border Style="{StaticResource CardShell}" Padding="8,5" Margin="0,0,0,12">
+       <Expander x:Name="SourcePanel" Header="环境来源">
+        <StackPanel Margin="7,2,7,6">
+         <TextBlock x:Name="CurrentSource" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,6"/>
+         <TextBlock Text="填写可信团队共享中包含 env-* 的目录。若需要登录，请在 Windows 对话框输入网盘账号；部署器不保存凭据。" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,6"/>
+         <TextBox x:Name="SharedPath" Style="{StaticResource LogSurface}" Padding="9,7" TextWrapping="NoWrap"
+                  AutomationProperties.Name="局域网共享路径" ToolTip="例如：\\nas\team\demo\agentenv 或 Z:\demo\agentenv"/>
+         <DockPanel LastChildFill="False" Margin="0,7,0,2">
+          <Button x:Name="ReadSharedButton" Content="读取共享环境" Click="ReadShared" Style="{StaticResource CompactButton}"/>
+          <Button x:Name="UseLocalButton" Content="切回随附环境" Click="UseLocal" Style="{StaticResource CompactButton}" Visibility="Collapsed"/>
+         </DockPanel>
+         <TextBlock x:Name="SourceMessage" Style="{StaticResource Secondary}" FontSize="12" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+       </Expander>
+      </Border>
+      <UniformGrid x:Name="RolesPanel" Columns="2"/>
+      <Border Style="{StaticResource CardShell}" Margin="0,8,0,0">
+       <DockPanel>
+        <DockPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"><Button x:Name="DoctorButton" Click="CheckEnvironment" Content="检查当前环境"
+              Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Margin="0,7,0,0"/></DockPanel>
+        <StackPanel>
+         <TextBlock Text="项目与版本" FontWeight="SemiBold"/>
+      <TextBlock x:Name="RoleProjectInfo" Style="{StaticResource Secondary}" FontSize="12" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+       </DockPanel>
+      </Border>
+     </StackPanel>
+
+     <StackPanel x:Name="ClientPage" Visibility="Collapsed">
+      <TextBlock x:Name="ProjectInfo" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,13" AutomationProperties.LiveSetting="Polite"/>
+      <UniformGrid x:Name="ToolsPanel" Columns="2"/>
+      <TextBlock x:Name="ClientCount" Style="{StaticResource Secondary}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,0"/>
+     </StackPanel>
+     <StackPanel x:Name="CorePage" Visibility="Collapsed">
+      <TextBlock x:Name="CoreCount" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,10"/>
+      <ItemsControl x:Name="CoreCapabilities">
+       <ItemsControl.ItemTemplate>
+        <DataTemplate>
+         <StackPanel Margin="0,0,0,12">
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CapabilityHeading}"/>
+          <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource CapabilityCard}"/>
+         </StackPanel>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </StackPanel>
+     <StackPanel x:Name="SkillPage" Visibility="Collapsed">
+      <TextBlock x:Name="SkillCount" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite"/>
+      <ContentControl x:Name="OptionalHeading" ContentTemplate="{StaticResource CapabilityHeading}"/>
+      <StackPanel x:Name="SkillsPanel" AutomationProperties.Name="可选能力列表"/>
+     </StackPanel>
+    </StackPanel>
+    <StackPanel x:Name="ReportPage" Visibility="Collapsed">
+     <TextBlock x:Name="ReportTitle" Style="{StaticResource TitleText}"/>
+     <TextBlock x:Name="ReportDescription" Style="{StaticResource Secondary}" Margin="0,7,0,17"/>
+     <Button x:Name="ResultDoctorButton" Click="CheckEnvironment" Content="检查当前环境"
+             Style="{StaticResource CompactButton}" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+     <ProgressBar x:Name="Progress" Style="{StaticResource ThinProgress}" IsIndeterminate="True" Margin="0,0,0,16"
+                  Visibility="Collapsed" AutomationProperties.Name="正在处理"/>
+     <Border x:Name="ReviewSummary" Style="{StaticResource CardShell}" Margin="0,0,0,12">
+      <StackPanel>
+       <TextBlock x:Name="Summary" LineHeight="21" TextWrapping="Wrap"/>
+       <TextBlock x:Name="Impact" Style="{StaticResource Secondary}" FontSize="12" Margin="0,8,0,0"/>
+      </StackPanel>
+     </Border>
+     <Border x:Name="OnlineNotice" Style="{StaticResource CardShell}" Background="{StaticResource CautionSurface}"
+             BorderBrush="{StaticResource CautionOutline}" Margin="0,0,0,12" Visibility="Collapsed">
+      <StackPanel>
+       <TextBlock Text="在线 MCP · 核对地址后再部署" Style="{StaticResource SectionTitle}"/>
+       <TextBlock Text="安装器不会联网验证。支持此配置的客户端使用时才会连接，凭据只写变量名。" Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,2"/>
+       <ItemsControl x:Name="OnlineEntries">
+        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/></DataTemplate></ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </StackPanel>
+     </Border>
+     <Border x:Name="SafeArea" Style="{StaticResource CardShell}" Visibility="Collapsed"
+             Background="{StaticResource SuccessSurface}" BorderBrush="{StaticResource SuccessOutline}" Padding="7,5" Margin="0,2,0,12">
+      <Expander x:Name="SafeChanges" AutomationProperties.Name="可直接部署">
+       <ItemsControl x:Name="SafeRows" Margin="12,4,0,0">
+        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,2"/></DataTemplate></ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </Expander>
+     </Border>
+     <StackPanel x:Name="ConflictArea" Visibility="Collapsed" Margin="0,2,0,14">
+      <TextBlock x:Name="ConflictTitle" Text="需要你决定" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+      <TextBlock Text="默认保留本机。展开差异核对后，可逐项选用环境包版本；覆盖前会备份原文件。" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,10"/>
+      <StackPanel x:Name="ConflictRows"/>
+     </StackPanel>
+     <Border x:Name="ManualArea" Style="{StaticResource CardShell}" Visibility="Collapsed"
+             Background="{StaticResource CautionSurface}" BorderBrush="{StaticResource CautionOutline}" Margin="0,2,0,10">
+      <StackPanel>
+       <TextBlock x:Name="ManualTitle" Text="需手工处理" Style="{StaticResource SectionTitle}" Margin="0,0,0,5"/>
+       <TextBlock x:Name="ManualHint" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,4"/>
+       <StackPanel x:Name="ManualRows"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource CardShell}" Padding="7,5" Margin="0,5,0,0">
+      <Expander x:Name="LogExpander" Header="查看详细日志">
+       <TextBox x:Name="LogBox" Style="{StaticResource LogSurface}" AutomationProperties.Name="部署日志" IsReadOnly="True"
+                Margin="0,2,0,2" Height="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap"/>
+      </Expander>
+     </Border>
+    </StackPanel>
+   </StackPanel>
+  </ScrollViewer>
+  <Border Grid.Row="2" Background="{StaticResource Paper}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0" Padding="24,14">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+     <Button x:Name="CopyButton" Content="复制结果" Click="CopySummary" Visibility="Collapsed"/>
+     <Button x:Name="BackButton" Content="返回" Click="Back" Visibility="Collapsed"/>
+     <Button x:Name="NextButton" Content="继续" Click="Next" Style="{StaticResource Primary}" IsDefault="True"/>
+    </StackPanel>
+    <StackPanel VerticalAlignment="Center">
+     <TextBlock x:Name="Status" Foreground="{StaticResource InkMuted}" FontSize="12" Margin="0,5,8,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+ </Grid>
+</Window>

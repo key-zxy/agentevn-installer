@@ -1,0 +1,5 @@
+{
+  "transport": "http",
+  "url": "https://mcp.example.invalid/mcp",
+  "description": "岗位可选 MCP 占位；默认不注册，选中只生成示例配置。"
+}

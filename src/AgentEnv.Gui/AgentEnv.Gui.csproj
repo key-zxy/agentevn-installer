@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>agentenv-installer</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>Branding\AgentEnv.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Branding\AgentEnv.ico;Branding\AgentEnv.png" />
+    <EmbeddedResource Condition="'$(AgentEnvWorker)' != ''" Include="$(AgentEnvWorker)" LogicalName="AgentEnv.EmbeddedWorker.exe" />
+    <ProjectReference Include="..\AgentEnv.Core\AgentEnv.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+{
+  "transport": "stdio",
+  "description": "公共本地 MCP 占位（仅演示注册格式，无真实服务）",
+  "command": "replace-with-your-mcp-command",
+  "args": []
+}

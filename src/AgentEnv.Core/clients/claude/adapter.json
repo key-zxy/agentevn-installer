@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "claude",
+  "label": "Claude Code",
+  "skillsDir": ".claude/skills",
+  "mcpPath": ".mcp.json",
+  "mcpFormat": "json-stdio",
+  "rulesPath": ".claude/CLAUDE.md",
+  "codec": "bundled/claude",
+  "order": 3
+}

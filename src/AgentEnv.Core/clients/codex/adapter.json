@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "codex",
+  "label": "Codex",
+  "skillsDir": ".agents/skills",
+  "mcpPath": ".codex/config.toml",
+  "mcpFormat": "codex-toml",
+  "codec": "bundled/codex",
+  "order": 1,
+  "preferred": true
+}

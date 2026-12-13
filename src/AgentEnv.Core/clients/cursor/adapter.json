@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "cursor",
+  "label": "Cursor",
+  "skillsDir": ".agents/skills",
+  "mcpPath": ".cursor/mcp.json",
+  "mcpFormat": "json-stdio",
+  "codec": "bundled/cursor",
+  "order": 5
+}

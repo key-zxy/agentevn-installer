@@ -1,0 +1,5 @@
+{
+  "transport": "http",
+  "description": "岗位在线 MCP 占位（仅演示注册格式，无真实服务）",
+  "url": "https://mcp.example.invalid/mcp"
+}

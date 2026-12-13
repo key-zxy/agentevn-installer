@@ -1,0 +1,72 @@
+using System.Text;
+using AgentEnv;
+
+static void Require(bool ok, string message)
+{
+    if (!ok) throw new Exception(message);
+}
+
+static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
+static void Scenario(string mode)
+{
+    var root = Directory.CreateTempSubdirectory("agentenv-rollback-");
+    var p = root.FullName;
+    string At(string name) => Path.Combine(p, name);
+    FileStream? held = null;
+    try
+    {
+        File.WriteAllText(At("keep-going.txt"), "before");
+        File.WriteAllText(At("changed.txt"), "before");
+        File.WriteAllText(At("deleted.txt"), "before");
+        var transaction = new PortableTransaction(p, new FileEdit[]
+        {
+            new("keep-going.txt", Bytes("before"), Bytes("installed")),
+            new("changed.txt", Bytes("before"), Bytes("installed")),
+            new("deleted.txt", Bytes("before"), null),
+            new("created.txt", null, Bytes("installed")),
+        }, Array.Empty<FileEdit>());
+        var original = new IOException("injected failure");
+        try
+        {
+            PortableEngine.Apply(transaction, current =>
+            {
+                if (current != "created.txt") return;
+                if (mode == "external")
+                {
+                    File.WriteAllText(At("changed.txt"), "user update");
+                    File.WriteAllText(At("deleted.txt"), "user recreated");
+                    File.WriteAllText(At("created.txt"), "user changed new file");
+                }
+                if (mode == "locked")
+                    held = new FileStream(At("changed.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
+                throw original;
+            });
+            throw new Exception("Apply should have thrown.");
+        }
+        catch (IOException ex)
+        {
+            if (mode == "normal") Require(ReferenceEquals(ex, original), "Original error must survive normal rollback");
+            else
+            {
+                Require(ReferenceEquals(ex.InnerException, original) && ex.Message.Contains(original.Message), "Original error preserved");
+                Require(ex.Message.Contains("changed.txt"), "Rollback report names the affected file");
+                if (mode == "external")
+                    Require(ex.Message.Contains("deleted.txt") && ex.Message.Contains("created.txt"), "Rollback reports recreated and new files");
+            }
+        }
+        Require(File.ReadAllText(At("keep-going.txt")) == "before", "Rollback continues past the problem file");
+        Require(File.ReadAllText(At("changed.txt")) == (mode == "external" ? "user update" : mode == "locked" ? "installed" : "before"), "Modified file outcome");
+        Require(File.ReadAllText(At("deleted.txt")) == (mode == "external" ? "user recreated" : "before"), "Deleted file outcome");
+        Require(mode == "external" ? File.ReadAllText(At("created.txt")) == "user changed new file" : !File.Exists(At("created.txt")), "Created file outcome");
+        Console.WriteLine($"PASS rollback: {mode}");
+    }
+    finally
+    {
+        held?.Dispose();
+        root.Delete(recursive: true);
+    }
+}
+
+Scenario("normal");
+Scenario("external");
+Scenario("locked");

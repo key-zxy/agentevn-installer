@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "trae",
+  "label": "TRAE",
+  "skillsDir": ".trae/skills",
+  "mcpPath": ".trae/mcp.json",
+  "mcpFormat": "json-stdio",
+  "codec": "bundled/trae",
+  "order": 6
+}
