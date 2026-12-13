@@ -63,6 +63,14 @@ MyProject/                          # 项目根目录
 
 **④ 预览后再分发。** 只把 `env-common/` 和需要的岗位源目录随项目共享，按需附带图形安装器。先移除不打算使用的占位项，尤其是必装 MCP。部署后的 `agentenv/specs/`、`tools/`、`workspace/`、`config.yaml` 和 `.deployment-state/` 是项目本地产物，不要当作团队环境包回传。规则和适配器也可能写入项目根目录或客户端项目配置，请以预览为准。保留本地部署回执，安装器靠它识别哪些内容由自己管理。
 
+## 让 Agent 帮你搭环境
+
+使用 [agentenv-builder Skill](.agents/skills/agentenv-builder/SKILL.md)。在目标项目中，将整个 `agentenv-builder/` 复制到客户端的项目 Skill 目录（Codex 是 `.agents/skills/`），或直接把 `SKILL.md` 作为任务说明提供给 Agent。
+
+> 用 agentenv-builder，根据这个项目的现状搭一套 AgentEnv。分客户端和策划两个岗位，共用规则放公共层，额外工具做成可选。先构建并预览，不部署。
+
+它也可以从零按需求构建，或盘点存量项目后增量迁移；不会覆盖原来的规则和客户端配置。
+
 ## 3. 用 CLI 预览和部署
 
 下载 CLI ZIP，解压后把 `agentenv.exe` 所在目录加进用户 PATH。以下命令在目标项目根目录运行；没加 PATH 时，用 EXE 的完整路径。示例使用上一节新建的 `design` 岗位：
