@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 374" role="img" aria-labelledby="title desc">
+<title id="title">AgentEnv: 从环境源到项目</title>
+<desc id="desc">公共环境和所选岗位环境由 GUI 或 CLI 读取，确认后同步到当前项目及客户端配置。</desc>
+<defs>
+  <pattern id="paper" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.05" fill="#dddcd5"/></pattern>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 Q4 4 8 5 Q4 6 1 9" fill="none" stroke="#344454" stroke-width="1.5" stroke-linecap="round"/></marker>
+</defs>
+<rect x="1" y="1" width="1018" height="372" rx="23" fill="#fffdf7" stroke="#e1dfd5"/>
+<rect x="11" y="11" width="998" height="352" rx="17" fill="url(#paper)" opacity=".58"/>
+<g font-family="Segoe UI,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" fill="#142d45">
+  <text x="43" y="49" font-size="24" font-weight="700">AgentEnv 环境包如何部署</text>
+  <path d="M44 59 Q172 63 315 57" stroke="#edbc5b" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <g font-size="17" font-weight="650">
+    <text x="43" y="98">01  团队维护环境源</text>
+    <text x="421" y="98">02  组员选岗位和客户端</text>
+    <text x="755" y="98">03  写入当前项目</text>
+  </g>
+  <g stroke-width="2" stroke-linejoin="round">
+    <path d="M43 118 Q150 114 292 118 L294 202 Q167 207 43 202 Q40 159 43 118Z" fill="#e8f5ef" stroke="#478079"/>
+    <path d="M43 229 Q164 224 291 229 L294 312 Q174 317 43 312 Q39 273 43 229Z" fill="#f8ecda" stroke="#9b7745"/>
+    <path d="M424 132 Q539 127 648 131 Q654 204 650 277 Q540 283 423 278 Q420 207 424 132Z" fill="#e9eef9" stroke="#637795"/>
+    <path d="M755 132 Q858 128 974 132 Q979 203 975 277 Q863 282 753 277 Q751 208 755 132Z" fill="#eef3f2" stroke="#5d7e77"/>
+  </g>
+  <g fill="none" stroke="#344454" stroke-width="2.5" stroke-linecap="round" marker-end="url(#arrow)">
+    <path d="M303 159 Q366 158 410 189"/>
+    <path d="M304 269 Q365 272 411 231"/>
+    <path d="M659 204 Q703 198 741 204"/>
+  </g>
+  <g font-size="22" font-weight="700">
+    <text x="61" y="154" font-family="Consolas,monospace">env-common/</text>
+    <text x="61" y="264" font-family="Consolas,monospace">env-design/</text>
+    <text x="445" y="175">GUI / CLI</text>
+    <text x="774" y="175">项目内配置</text>
+  </g>
+  <g font-size="16" fill="#40516b">
+    <text x="61" y="181">所有岗位共享</text>
+    <text x="61" y="291">仅示例：本次选择策划</text>
+    <text x="445" y="211">合并公共与所选岗位</text>
+    <text x="445" y="243">预览 → 确认 → 部署</text>
+    <text x="774" y="211">规则、Skill、MCP 和工具</text>
+    <text x="774" y="243">另存部署记录，便于升级</text>
+  </g>
+  <text x="423" y="330" font-size="16" fill="#486067">不改业务代码 · 不写回环境源</text>
+</g>
+</svg>

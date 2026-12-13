@@ -1,74 +1,83 @@
 # AgentEnv Installer
 
-按岗位为已有的 Agent 客户端一键配置项目环境。支持 Windows x64 原生图形向导与 CLI，不需要预装 .NET、Node.js、Python、包管理器或其他项目工作流工具。安装器本身不联网安装组件，不启动 MCP、脚本或 Agent；团队自行选用的能力仍可能有自己的运行要求。
+**把团队的 AI 工作环境装进一个 `agentenv/` 文件夹。** 按岗位分发规则、Skill、MCP 和工具，组员选岗位、选已有的 AI 客户端，就能在当前项目里用起来。无需修改业务代码，也不用重新编译安装器。
 
-## 下载（Windows x64）
+[下载 Windows x64 安装器](https://github.com/key-zxy/agentevn-installer/releases/latest) · [标准示例](examples/agentenv/) · [安装器开发与构建](docs/development.md)
 
-在 [Releases](https://github.com/key-zxy/agentevn-installer/releases) 选择适合你的下载：
+![AgentEnv 环境包结构：公共层加所选岗位层，经 GUI 或 CLI 部署到项目与客户端配置](docs/agentenv-flow.svg)
 
-- 图形版：已经有项目环境包，就把 agentenv-installer.exe 放进项目的 agentenv/，双击打开。
-- 命令行版：解压 agentenv-cli-v0.1.0-windows-x64.zip，把 agentenv.exe 所在目录加到用户 PATH，即可在不同项目中调用。
-- 第一次试用：下载 agentenv-example-v0.1.0-windows-x64.zip，解压到一个空项目目录后打开 agentenv/agentenv-installer.exe，先预览。示例不会提供实际可用的 MCP 服务。
+## 1. 先跑通一个示例
 
-客户端名称和图标仅用于识别各自的产品，归各自权利人所有；AgentEnv 不代表这些项目或厂商。
+1. 从 [Releases](https://github.com/key-zxy/agentevn-installer/releases/latest) 下载 **`agentenv-example-…-windows-x64.zip`**，解压到一个空测试目录，保留里面的 `agentenv/`。
+2. 双击 `agentenv/agentenv-installer.exe`，选「岗位环境模板」和你的客户端，比如 Codex。
+3. 看过公共能力、岗位能力，再勾可选项。先**检查计划**，确认写入路径后再部署。示例只用于展示结构，里面的 MCP 地址和命令都是占位，不能实际连接或运行。
 
-## 运行
+已有团队环境包？只下载单文件 **`agentenv-installer.exe`**，放到项目的 `agentenv/` 下。独立 CLI 在另一个 ZIP；图形版不需要旁边再放 CLI。Windows x64 运行不需要预装 .NET、Node.js 或 Python。
 
-发行目录中的 `agentenv.exe` 是命令行入口，`agentenv-installer.exe` 是双击入口。图形 EXE 内置 CLI；独立 CLI 可以单独分发。将需要的入口放在项目根目录或项目根下的 `agentenv/`，则能从自身位置识别就近的本地环境包。CLI 也支持 `--root` 显式指定部署目标。
+## 2. 搭自己的 `agentenv/`
+
+**先用一份公共规则和一份岗位规则跑通，再按需加能力。** 可以复制 [标准示例](examples/agentenv/) 改，也可以直接建立下面这个最小结构。
 
 ```text
-MyProject/
-  agentenv/
-    agentenv-installer.exe       # 单文件图形版
-    env-common/
-      env.json
-      prompt/agents.common.md
-      specs/<id>/spec.md
-      tools/<id>/tool.json
-    env-reviewer/
-      env.json
-      prompt/agents.role.md
-      skills/<id>/SKILL.md
-      optional-skills/<id>/SKILL.md
-      mcp/<id>/mcp.json
-      optional-tools/<id>/tool.json
-      optional-mcp/<id>/mcp.json
+MyProject/                          # 项目根目录
+└── agentenv/
+    ├── agentenv-installer.exe      # 图形版入口；用 CLI 时不必放
+    ├── env-common/
+    │   ├── env.json
+    │   └── prompt/agents.common.md
+    └── env-design/
+        ├── env.json
+        └── prompt/agents.role.md
 ```
 
-公共清单示例：`{"schema":1,"id":"common","label":"公共","version":"1.0.0"}`。岗位清单示例：`{"schema":1,"id":"reviewer","label":"评审","version":"1.0.0"}`。清单的 version 是该层的环境版本，公共和岗位分别维护。内容没有就不用建目录。配置可按能力类型组织（Spec、Skill、MCP、Tool），不绑定具体业务平台。部署生成的项目内文件放到 `agentenv/` 和各客户端的项目配置路径，托管回执放在 `agentenv/.deployment-state/`。业务代码不在部署范围内。不要把状态目录当可任意删除的缓存。
+**① 填两个清单。** 每个环境只写格式版本、ID、显示名和环境版本。公共层固定叫 `env-common`，ID 固定为 `common`；岗位目录用 `env-<岗位>`，新建时建议让目录后缀和清单 ID 一致。ID 用小写字母、数字、连字符或下划线，以字母或数字开头。发布后尽量保留 ID，用 `label` 改展示名，避免本地部署记录被识别为另一个岗位。
+
+```json
+{"schema": 1, "id": "common", "label": "团队公共环境", "version": "1.0.0"}
+```
+
+```json
+{"schema": 1, "id": "design", "label": "策划", "version": "1.0.0"}
+```
+
+第一段保存为 `env-common/env.json`，第二段保存为 `env-design/env.json`。公共和各岗位**分别维护版本号**。加客户端岗位时，再建 `env-client/` 和自己的 `env.json`，不用改安装器。
+
+**② 写两份规则。** 公共规则写全组都要遵守的约定，例如「改文件前先看项目 README」。岗位规则只写该岗位的工作方式，例如「活动需求先列出触发条件、奖励和验收标准」。部署时会把公共与所选岗位的规则合并进项目 `AGENTS.md` 及适用的客户端规则文件的托管区块，已有的普通内容保留。
+
+**③ 按需添能力。** 下表的目录都放在 `env-common/` 或所选岗位的 `env-*/` 内；没有就不建。**目录决定必装还是可选，不在 `env.json` 里写 MCP 或 Tool 列表。**
+
+| 想加什么 | 放在哪 | 部署后去哪 |
+| --- | --- | --- |
+| 项目规范 | `specs/<id>/spec.md` | `agentenv/specs/<id>/` |
+| 必装 / 可选 Skill | `skills/<id>/SKILL.md` / `optional-skills/<id>/SKILL.md` | 所选客户端的项目 Skill 目录 |
+| 必装 / 可选 MCP | `mcp/<id>/mcp.json` / `optional-mcp/<id>/mcp.json` | 写入所选客户端支持的项目 MCP 配置 |
+| 必装 / 可选工具 | `tools/<id>/tool.json` / `optional-tools/<id>/tool.json` | 将工具目录同步到 `agentenv/tools/<id>/`，不执行入口 |
+| 项目配置 / 岗位补充 | `prompt/config.yaml` / 岗位内的 `prompt/context.txt` | 需要时生成 `agentenv/config.yaml` |
+
+- **必装**：选中岗位后自动纳入计划；**可选**：勾选才纳入，后续默认沿用该岗位的选择。同一能力类型的 ID 不要跨公共层、岗位层或必装区、可选区重名。
+- **Skill**：在 `SKILL.md` 顶部写 `name` 和 `description` 的 YAML 元数据，正文写操作步骤。[看示例](examples/agentenv/env-template/skills/role-skill-example/SKILL.md)。
+- **Tool**：`tool.json` 可写 `title`、`description`、`entry`；入口是相对工具目录的路径，不写也可以只分发说明和文件。[看示例](examples/agentenv/env-common/tools/common-tool-example/)。
+- **MCP**：本地用 `transport: "stdio"`、`command`、`args`；在线用 `transport: "http"` 和 `url`。需要令牌时用 `bearerTokenEnv` 指定环境变量名，不在环境包里保存令牌。客户端对传输和凭据引用的支持不同，以预览提示为准。[看本地示例](examples/agentenv/env-common/mcp/common-mcp-example/mcp.json) · [看在线示例](examples/agentenv/env-template/mcp/role-mcp-example/mcp.json)。
+- **配置**：`prompt/config.yaml` 优先用公共层，缺失时用岗位层；岗位 `context.txt` 会追加到 `context`。已有 `context` 时请用 YAML 块写法，例如 `context: |`。
+- **安装器外观**：可在公共层用 `installer.json` 改安装器文案，用 `installer-logo.png` 提供页眉图标；这不会修改 EXE 的应用图标。
+
+**④ 预览后再分发。** 只把 `env-common/` 和需要的岗位源目录随项目共享，按需附带图形安装器。先移除不打算使用的占位项，尤其是必装 MCP。部署后的 `agentenv/specs/`、`tools/`、`workspace/`、`config.yaml` 和 `.deployment-state/` 是项目本地产物，不要当作团队环境包回传。规则和适配器也可能写入项目根目录或客户端项目配置，请以预览为准。保留本地部署回执，安装器靠它识别哪些内容由自己管理。
+
+## 3. 用 CLI 预览和部署
+
+下载 CLI ZIP，解压后把 `agentenv.exe` 所在目录加进用户 PATH。以下命令在目标项目根目录运行；没加 PATH 时，用 EXE 的完整路径。示例使用上一节新建的 `design` 岗位：
 
 ```powershell
-.\agentenv.exe list --root .
-.\agentenv.exe plan --role reviewer --client codex --root . --json
-.\agentenv.exe apply --role reviewer --client codex --root . --plan-id <ID>
-.\agentenv.exe install --yes --role reviewer --client codex --root .
-.\agentenv.exe doctor --root . --json
+agentenv list --root .
+$plan = agentenv plan --root . --role design --client codex --json | ConvertFrom-Json
+$plan.preview.changes | Format-Table
+agentenv apply --root . --role design --client codex --plan-id $plan.preview.planId
+agentenv doctor --root . --source .
 ```
 
-多客户端与可选能力可重复传入相应参数；`--no-optional` 表示不选择可选技能，不会强行删已有文件。默认保留冲突；需要覆盖时在确认前查看差异，在 `apply` 逐项传 `--override <相对路径>`。计划摘要覆盖源内容和目标快照，变化后须重新预览。退出码：0 成功，1 失败，2 部分部署（保留或跳过冲突）。`--source` 可指定另一个可信本地环境包，或使用已登录的 SMB 共享；图形版使用 Windows 登录窗口。工具不会保存凭据，也不会写回环境源。图形向导的差异预览通过内置 CLI 获取。
+- `plan` 只读；`apply` 用同一组选项和计划 ID 执行。文件变化后请重新预览。默认保留本机冲突，明确要覆盖的文件才在 `apply` 加 `--override <相对路径>`。
+- 复选：可重复传 `--client`、`--skill`、`--tool` 或 `--mcp`。`--no-optional` 清空全部可选项；也可用 `--no-optional-skills`、`--no-optional-tools`、`--no-optional-mcp` 分组清空。
+- 自动化可用 `install --yes` 一次完成预览与执行，仍保留冲突；团队初次部署建议先用上面的两步。退出码：`0` 成功，`1` 失败，`2` 部分部署。
+- 共享环境包可用 `--source` 指向可信本地目录或已登录的 SMB 共享；`--root` 始终是写入目标。GUI 可在「环境来源」读取共享路径。安装器不写回环境源，也不保存共享登录凭据。
 
-## 源码与构建
-
-- `src/AgentEnv.Core`：环境识别、配置计划、冲突保护、覆盖前备份、事务写入、客户端适配。无 WPF 引用。
-- `src/AgentEnv.Cli`：参数和 JSON 协议，执行部署核心。机器接口使用 `protocolVersion: 1`。
-- `src/AgentEnv.Gui`：WPF 界面，预览、应用、体检通过内置 CLI 进程调用；只读的页面元数据复用 Core。
-- tests/smoke.ps1：从发布后的 CLI 和单文件 GUI 验证端到端流程，不修改真实工作目录。
-- tests/AgentEnv.Core.Tests：无需测试框架，直接运行 dotnet run --project tests/AgentEnv.Core.Tests -c Release。验证普通回滚、外部并发修改、单文件被锁后的持续回滚。
-
-Core 内部按职责组织：EnvironmentCatalog 负责发现环境和读取能力，DeploymentPlanning 负责生成变更计划，DeploymentTransaction 负责预校验、提交和回滚；CLI 和 GUI 的协议不变。GUI 在后台校验来源并缓存岗位能力，切换岗位直接使用缓存；最终部署仍交由 CLI 重新检查。
-
-部署报错时，回滚只尝试还原仍与本次写入一致的文件。外部改动保留；遇到单文件恢复失败会继续处理其余文件，并报告原始错误和需手工处理的路径。该机制不承诺进程被强杀或断电后的自动恢复。
-
-构建需要 Windows x64 与 .NET 10 SDK。运行 `powershell -ExecutionPolicy RemoteSigned -File .\build.ps1`。构建生成自包含单文件 EXE，不需要运行时安装；两个 EXE 都可独立使用。默认固定 10.0.15 运行时补丁，构建机器可用 `-RuntimeVersion` 更改。首次构建需能访问微软运行时包源；构建依赖不会变为用户安装依赖。 构建成功后只清理本次的临时发布目录；若失败，保留目录供排查。
-
-## 环境模板
-
-examples/agentenv/ 下的 env-common/ 和 env-template/ 是纯占位模板，涵盖 Spec、必装 Skill、可选 Skill、MCP、Tool 和规则文件。把它们复制到目标项目的 `agentenv/` 中，保留 `env-common`，把 `env-template` 改名为 `env-<岗位>`，并同步修改岗位清单。请替换或删除示例后再分发；安装会注册 mcp/ 下的占位项，但不会启动或连接 MCP。
-
-### 可选 Tool / MCP 与 prompt
-
-公共层和岗位层均支持 optional-skills/、optional-tools/、optional-mcp/；可选 Tool/MCP 必须有 tool.json/mcp.json，同类 ID 不能与必装项或另一层重名。CLI 分别用 --skill、--tool、--mcp，多项可重复；用 --no-optional 清空，或按组用 --no-optional-skills、--no-optional-tools、--no-optional-mcp。未显式指定时沿用同岗位已记录的选择。可选工具只同步文件，不运行；可选 MCP 只配置所选客户端，不启动或连接。取消选中时，手工修改或非托管的内容按冲突保护规则保留。
-
-必装 MCP 与 Tool 分别从 mcp/<id>/mcp.json 和 tools/<id>/tool.json 发现，不在 env.json 重复登记。旧包请把规则、上下文和配置模板迁到 prompt/，配置模板统一叫 config.yaml，工具说明放进各自的 tool.json。
-
-examples/agentenv/ 是标准示例，两个模板的 MCP 示例都没有真实服务。
+> AgentEnv 配置已有客户端，不替你安装 AI 客户端、不运行 Tool、不启动或连接 MCP。客户端名称和图标仅用于识别各自产品，归各自权利人所有。
