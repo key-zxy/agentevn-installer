@@ -81,7 +81,8 @@ internal static partial class PortableEngine
             throw new InvalidDataException("此工作副本需要同时勾选之前部署过的客户端。取消客户端安装请先备份并单独处理配置。");
 
         var generated = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var capability in Units(source, plan.Role, "specs", "spec.md"))
+        var specs = Units(source, plan.Role, "specs", "spec.md");
+        foreach (var capability in specs)
             CopyTree(source, capability.Value, $"agentenv/specs/{capability.Key}", generated);
         var tools = RequiredToolUnits(source, plan.Role);
         var optionalTools = OptionalToolUnits(source, plan.Role);
@@ -93,6 +94,7 @@ internal static partial class PortableEngine
         }
         foreach (var tool in tools.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             CopyTree(source, tool.Value, $"agentenv/tools/{tool.Key}", generated, toolPayload: true);
+        var setups = plan.EnvironmentSource == null ? DescribeToolSetups(generated, tools.Keys) : Array.Empty<ToolSetupPlan>();
         var config = sharedTemplate;
         var contextPath = PromptPath(source, roles[1], "context.txt");
         var roleContext = Read(source, contextPath);
@@ -115,6 +117,9 @@ internal static partial class PortableEngine
         var manual = new List<ManualIssue>();
         var recoveries = new List<string>();
         var watch = new List<FileEdit>();
+        var selectedMcp = plan.OverrideMcp.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mcpOverrides = new List<McpOverride>();
+        var mcpBackups = new List<FileEdit>();
         var mcp = ServerSpecs(source, plan.Role, plan.EnvironmentSource == null ? null : plan.Root, plan.OptionalMcp);
         if (plan.EnvironmentSource != null)
         {
@@ -167,6 +172,7 @@ internal static partial class PortableEngine
         var state = new InstallState { Role = plan.Role, Version = framework, CommonVersion = commonVersion,
             AdapterKeys = effective.Where(id => !catalog[id].BuiltIn).ToDictionary(id => id, id => catalog[id].Key, StringComparer.Ordinal),
             Tools = effective, Optional = plan.Skills, OptionalTools = plan.OptionalTools, OptionalMcp = plan.OptionalMcp, RoleVersions = new(previous.RoleVersions,StringComparer.OrdinalIgnoreCase),
+            SetupTools = setups.ToDictionary(x => x.Id, x => x.SetupId, StringComparer.OrdinalIgnoreCase),
             RuleFiles = new(previous.RuleFiles, StringComparer.OrdinalIgnoreCase) };
         foreach (var rule in new[] { "AGENTS.md" }.Concat(effective.Select(t => catalog[t].Rules)).Where(s => s.Length > 0).Distinct())
         {
@@ -208,7 +214,10 @@ internal static partial class PortableEngine
              (previous.Role == plan.Role && kv.Key.Contains("/skills/")))))
             state.Files[item.Key] = item.Value;
         foreach (var tool in effective)
-            PrepareClientMcp(plan.Root, catalog[tool], mcp, previous, state, edits, manual, recoveries, watch);
+            PrepareClientMcp(plan.Root, catalog[tool], mcp, previous, state, edits, manual, recoveries, watch,
+                 selectedMcp, mcpOverrides, mcpBackups);
+        if (!selectedMcp.IsSubsetOf(mcpOverrides.Select(item => item.Key)))
+            throw new InvalidDataException("所选 MCP 替换不存在或已不安全，请取消选择并重新检查。");
 
         foreach (var edit in edits) log($"{(edit.After == null ? "移除" : edit.Before == null ? "新增" : "更新")}  {edit.Relative}");
         log($"{roles[1].Label} · {chosen.Count} 项技能 · {mcp.Count} 个 MCP · {tools.Count} 个本地工具副本；不会启动工具或安装运行依赖。");
@@ -217,9 +226,20 @@ internal static partial class PortableEngine
         // Keep a snapshot even when the full-target receipt would otherwise be unchanged.
         edits.Add(new(StatePath, stateBefore, stateAfter));
         foreach (var issue in manual) log($"需手工处理：{issue.Path} {issue.Item} · {issue.Reason}");
+        static InventoryItem Item(string id, Capability card, string action) =>
+            new(card.Kind, id, card.Title, action, card.Dependencies ?? []);
         return new(plan.Root, edits, conflicts)
         {
             Manual = manual, Recoveries = recoveries, Watch = watch, Baseline = previous,
+            McpOverrides = mcpOverrides, McpBackups = mcpBackups, ToolSetups = setups,
+            Inventory = specs.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(x => new InventoryItem(CapabilityKind.Spec, x.Key, x.Key, "同步项目规范", []))
+                .Concat(chosen.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(x => Item(x.Key, DescribeSkill(source, x.Key, x.Value), "同步到所选客户端")))
+                .Concat(mcp.Select(x => Item(x.Key, DescribeMcp(x.Key, x.Value),
+                    x.Value.Transport == McpTransport.Stdio ? "注册本地 MCP" : "注册在线 MCP")))
+                .Concat(tools.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(x => Item(x.Key, DescribeTool(source, x.Key, x.Value), "部署项目工具文件"))).ToArray(),
             OnlineMcp = mcp.Where(pair => pair.Value.Transport == McpTransport.StreamableHttp)
                 .Select(pair => new OnlineRegistration(pair.Key, pair.Value.Url!, pair.Value.BearerTokenEnv,
                     effective.Select(id => catalog[id]).Where(adapter => adapter.Shape != McpShape.None &&

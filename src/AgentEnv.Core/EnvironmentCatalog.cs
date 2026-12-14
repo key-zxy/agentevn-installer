@@ -145,7 +145,7 @@ internal static partial class PortableEngine
         CheckDistinct(RequiredToolUnits(root, role), tools, "Tool");
         CheckDistinct(Units(root, role, "mcp", "mcp.json"), mcp, "MCP");
         CheckDistinct(Units(root, role, "skills", "SKILL.md"), skills, "Skill");
-        return skills.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => new OptionalCapability(kv.Key, DescribeSkill(kv.Key, kv.Value)))
+        return skills.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => new OptionalCapability(kv.Key, DescribeSkill(root, kv.Key, kv.Value)))
             .Concat(tools.OrderBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new OptionalCapability(kv.Key, DescribeTool(root, kv.Key, kv.Value))))
             .Concat(mcp.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => new OptionalCapability(kv.Key, DescribeMcp(kv.Key, ParseServer(root, kv.Key, kv.Value, null)))))
@@ -164,17 +164,21 @@ internal static partial class PortableEngine
     private static Capability DescribeMcp(string id, McpServer server) =>
         new(CapabilityKind.Mcp, string.IsNullOrWhiteSpace(server.Title) ? "MCP 工具服务" : server.Title,
             server.Description ?? "仅注册到所选客户端，部署时不启动或连接服务。", id,
-            server.Transport == McpTransport.Stdio ? "本地 · stdio" : "在线 · HTTP");
+            server.Transport == McpTransport.Stdio ? "本地 · stdio" : "在线 · HTTP", server.Dependencies);
 
-    internal static Capability DescribeSkill(string id, string directory)
+    internal static Capability DescribeSkill(string root, string id, string directory)
     {
         var text = File.ReadAllText(Path.Combine(directory, "SKILL.md"));
         var body = Regex.Match(text, @"(?s)\A---\s*\r?\n(?<body>.*?)\r?\n---").Groups["body"].Value;
         var desc = Regex.Match(body, @"(?m)^description:[ \t]*(?<d>.+)$").Groups["d"].Value.Trim().Trim('"', '\'');
         var title = Regex.Match(text, @"(?m)^#\s+(?<t>.+)$").Groups["t"].Value.Trim();
         var originalName = Regex.Match(body, @"(?m)^name:[ \t]*(?<n>[^\r\n]+)$").Groups["n"].Value.Trim().Trim('"', '\'');
+        var metadataPath = Safe(root, Rel(root, Path.Combine(directory, "skill.json")));
+        var dependencies = File.Exists(metadataPath)
+            ? CapabilityDependency.Read(JsonNode.Parse(File.ReadAllText(metadataPath)) as JsonObject
+                ?? throw new InvalidDataException($"{id} 的 skill.json 必须是对象。"), id) : null;
         return new(CapabilityKind.Skill, title.Length == 0 ? (originalName.Length == 0 ? id : originalName) : title,
-            desc.Length == 0 ? "查看 SKILL.md 了解能力与边界。" : desc, originalName.Length == 0 ? id : originalName);
+            desc.Length == 0 ? "查看 SKILL.md 了解能力与边界。" : desc, originalName.Length == 0 ? id : originalName, Dependencies: dependencies);
     }
 
     internal static (Capability[] Common, Capability[] Domain) Capabilities(string root, string role)
@@ -189,7 +193,7 @@ internal static partial class PortableEngine
         if (sharedSpecs > 0) common.Add(new(CapabilityKind.Spec, "团队公共规范", $"包含 {sharedSpecs} 项各岗位共用的项目规范。"));
         if (roleSpecs > 0) domain.Add(new(CapabilityKind.Spec, "岗位专属规范", $"包含 {roleSpecs} 项所选岗位的工作规范。"));
         foreach (var kv in Units(root, role, "skills", "SKILL.md").OrderBy(x => x.Key, StringComparer.Ordinal))
-            (InCommon(kv.Value) ? common : domain).Add(DescribeSkill(kv.Key, kv.Value));
+            (InCommon(kv.Value) ? common : domain).Add(DescribeSkill(root, kv.Key, kv.Value));
         var servers = Units(root, role, "mcp", "mcp.json");
         foreach (var kv in ServerSpecs(root, role).OrderBy(x => x.Key, StringComparer.Ordinal))
             (InCommon(servers[kv.Key]) ? common : domain).Add(DescribeMcp(kv.Key, kv.Value));
@@ -208,7 +212,11 @@ internal static partial class PortableEngine
         var entry = info["entry"]?.ToString();
         var badge = string.IsNullOrWhiteSpace(entry) ? "查看说明" :
             File.Exists(Safe(root, prefix + entry)) ? "项目自带" : "入口未找到";
-        return new(CapabilityKind.Tool, string.IsNullOrWhiteSpace(title) ? id : title, description, id, badge);
+        var setup = info["setup"] as JsonObject;
+        var hasSetup = setup?["kind"]?.ToString() == "powershell";
+        return new(CapabilityKind.Tool, string.IsNullOrWhiteSpace(title) ? id : title, description, id, badge,
+            CapabilityDependency.Read(info, id, hasSetup),
+            hasSetup ? CapabilityDependency.Field(setup!, "description", id, 480) : null);
     }
 
     private static string PromptPath(string root, RoleDefinition layer, string name) =>

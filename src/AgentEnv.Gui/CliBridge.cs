@@ -38,6 +38,22 @@ internal static class CliBridge
         return Read<EnvironmentReport>(response, "report");
     }
 
+    internal static async Task<McpHealthReport> CheckMcpAsync(DeploymentPlan plan)
+    {
+        var args = new List<string> { "--root", plan.Root, "--role", plan.Role };
+        if (plan.EnvironmentSource != null) args.AddRange(new[] { "--source", plan.EnvironmentSource });
+        if (plan.OptionalMcp.Length == 0) args.Add("--no-optional-mcp");
+        else foreach (var id in plan.OptionalMcp) args.AddRange(new[] { "--mcp", id });
+        using var doc = await InvokeAsync("mcp-check", args).ConfigureAwait(false);
+        return Read<McpHealthReport>(doc, "report");
+    }
+
+    internal static async Task<ToolSetupResult> SetupToolAsync(string root, ToolSetupPlan step)
+    {
+        using var doc = await InvokeAsync("setup-tool", new() { "--root", root, "--tool", step.Id, "--setup-id", step.SetupId }).ConfigureAwait(false);
+        return Read<ToolSetupResult>(doc, "outcome");
+    }
+
     internal static PortableTransaction ToUiTransaction(WirePreview preview)
     {
         var conflicts = preview.ConflictDetails ?? Array.Empty<FileEdit>();
@@ -51,7 +67,7 @@ internal static class CliBridge
         }
         return new(preview.Root, edits, conflicts)
         {
-            OnlineMcp = preview.OnlineMcp, Manual = preview.Manual, Recoveries = preview.Recoveries
+            OnlineMcp = preview.OnlineMcp, McpOverrides = preview.McpOverrides, ToolSetups = preview.ToolSetups, Manual = preview.Manual, Recoveries = preview.Recoveries, Inventory = preview.Inventory ?? []
         };
     }
 
@@ -68,6 +84,7 @@ internal static class CliBridge
         AddSelection("--tool", "--no-optional-tools", plan.OptionalTools);
         AddSelection("--mcp", "--no-optional-mcp", plan.OptionalMcp);
         if (plan.EnvironmentSource != null) args.AddRange(new[] { "--source", plan.EnvironmentSource });
+        foreach (var key in plan.OverrideMcp) args.AddRange(new[] { "--override-mcp", key });
         args.AddRange(tail);
         return args;
     }
@@ -77,28 +94,63 @@ internal static class CliBridge
             ? value : throw new InvalidDataException("无法读取安装核心的结构化结果。");
 
     private static readonly Lazy<string> Worker = new(ExtractWorker);
+    private static Action? _cleanupWorker;
+
+    internal static void CleanupWorker() => _cleanupWorker?.Invoke();
 
     private static string ExtractWorker()
     {
         using var embedded = typeof(CliBridge).Assembly.GetManifestResourceStream("AgentEnv.EmbeddedWorker.exe")
             ?? throw new FileNotFoundException("此构建没有内置 CLI。请用 build.ps1 生成可运行的安装器。");
 
-        var folder = Directory.CreateTempSubdirectory("agentenv-worker-").FullName;
-        var executable = Path.Combine(folder, "agentenv.exe");
+        var installerDirectory = AppContext.BaseDirectory;
+        var relative = $"workspace/.agentenv-worker-{Guid.NewGuid():N}";
+        var workerOwned = false;
+        var outputOwned = false;
         void Clean()
         {
-            try { File.Delete(executable); Directory.Delete(folder); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            if (!workerOwned) return;
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    var folder = PortableEngine.Safe(installerDirectory, relative);
+                    if (!Directory.Exists(folder)) return;
+                    if (outputOwned) File.Delete(PortableEngine.Safe(installerDirectory, relative + "/agentenv.exe"));
+                    Directory.Delete(folder); // Non-recursive: never remove other workspace contents.
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < 4) System.Threading.Thread.Sleep(40 * (attempt + 1));
+                }
+            }
         }
         try
         {
-            using var output = new FileStream(executable, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            embedded.CopyTo(output);
+            var workspace = PortableEngine.Safe(installerDirectory, "workspace");
+            Directory.CreateDirectory(workspace);
+            var folder = PortableEngine.Safe(installerDirectory, relative);
+            if (Directory.Exists(folder) || File.Exists(folder))
+                throw new IOException("安装器工作子目录已存在，请重新打开安装器再试。");
+            Directory.CreateDirectory(folder);
+            workerOwned = true;
+            var executable = PortableEngine.Safe(installerDirectory, relative + "/agentenv.exe");
+            using (var output = new FileStream(executable, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                outputOwned = true;
+                embedded.CopyTo(output);
+            }
+            _cleanupWorker = Clean;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupWorker();
+            return executable;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Clean();
+            throw new UnauthorizedAccessException($"无法写入安装器同级的 workspace：{ex.Message}。请确认该项目允许当前用户写入，或联系管理员。", ex);
         }
         catch { Clean(); throw; }
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => Clean();
-        return executable;
     }
 
     private static async Task<JsonDocument> InvokeAsync(string command, List<string> args)
@@ -133,7 +185,9 @@ internal static class CliBridge
             doc.Dispose();
             throw new InvalidDataException("安装器的内置 CLI 协议版本不匹配，请重新构建或替换安装器。");
         }
-        if (proc.ExitCode != 0 && !(command == "apply" && proc.ExitCode == 2))
+        if (proc.ExitCode != 0 && !(command == "apply" && proc.ExitCode == 2) &&
+            !(command == "mcp-check" && proc.ExitCode == 1 && doc.RootElement.TryGetProperty("report", out _)) &&
+            !(command == "setup-tool" && proc.ExitCode == 1 && doc.RootElement.TryGetProperty("outcome", out _)))
         {
             var message = doc.RootElement.TryGetProperty("error", out var failure)
                 ? failure.GetString() : $"安装核心退出码：{proc.ExitCode}。";

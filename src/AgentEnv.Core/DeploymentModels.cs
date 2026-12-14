@@ -14,7 +14,15 @@ namespace AgentEnv;
 internal sealed record RoleDefinition(string Id, string Label, string Directory, string Version);
 internal sealed record OptionalCapability(string Id, Capability Card);
 internal enum CapabilityKind { Spec, Skill, Mcp, Tool }
-internal sealed record Capability(CapabilityKind Kind, string Title, string Description, string? OriginalName = null, string Badge = "必装");
+internal sealed record Capability(CapabilityKind Kind, string Title, string Description, string? OriginalName = null, string Badge = "必装",
+    CapabilityDependency[]? Dependencies = null, string? SetupDescription = null)
+{
+    public string? DependencySummary => Dependencies is { Length: > 0 }
+        ? "依赖环境\n" + string.Join("\n", Dependencies.Select(x => x.Display)) : null;
+
+    public string? SetupSummary => SetupDescription is null ? null :
+        "初始化说明（仅可信本地环境，需确认） · " + SetupDescription;
+}
 internal sealed record DeploymentPlan(string Root, string Role, string[] Tools, string[] Skills)
 {
     internal IReadOnlyDictionary<string, ClientAdapter>? AdapterCatalog { get; init; }
@@ -22,24 +30,32 @@ internal sealed record DeploymentPlan(string Root, string Role, string[] Tools, 
     internal string? EnvironmentSource { get; init; }
     internal string[] OptionalTools { get; init; } = Array.Empty<string>();
     internal string[] OptionalMcp { get; init; } = Array.Empty<string>();
+    internal string[] OverrideMcp { get; init; } = Array.Empty<string>();
     internal string SourceRoot => EnvironmentSource ?? Root;
     internal PortableTransaction? Checked { get; set; }
 }
 internal sealed record DeploymentResult(int ExitCode, string? Status);
 internal sealed record FileEdit(string Relative, byte[]? Before, byte[]? After);
 internal sealed record OnlineRegistration(string Id, string Url, string? CredentialName, string[] Clients);
+internal sealed record McpOverride(string Key, string Path, string Id);
 internal sealed record ManualIssue(string Path, string? Item, string Reason, string Help);
+internal sealed record InventoryItem(CapabilityKind Kind, string Id, string Title, string Action, CapabilityDependency[] Dependencies);
 internal sealed record PortableTransaction(string Root, IReadOnlyList<FileEdit> Edits, IReadOnlyList<FileEdit> Conflicts)
 {
     internal IReadOnlyList<OnlineRegistration> OnlineMcp { get; init; } = Array.Empty<OnlineRegistration>();
     internal IReadOnlyList<ManualIssue> Manual { get; init; } = Array.Empty<ManualIssue>();
     internal IReadOnlyList<string> Recoveries { get; init; } = Array.Empty<string>();
     internal IReadOnlyList<FileEdit> Watch { get; init; } = Array.Empty<FileEdit>();
+    internal IReadOnlyList<McpOverride> McpOverrides { get; init; } = Array.Empty<McpOverride>();
+    internal IReadOnlyList<FileEdit> McpBackups { get; init; } = Array.Empty<FileEdit>();
+    internal InventoryItem[] Inventory { get; init; } = [];
+    internal ToolSetupPlan[] ToolSetups { get; init; } = Array.Empty<ToolSetupPlan>();
     internal InstallState? Baseline { get; init; }
     internal int SafeFileCount => Edits.Count(x => x.Relative != PortableEngine.StatePath) - Conflicts.Count;
 }
 internal sealed class InstallState
 {
+    public Dictionary<string, string> SetupTools { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string Role { get; set; } = "";
     public string Version { get; set; } = "";
     public string CommonVersion { get; set; } = "";

@@ -88,4 +88,32 @@ agentenv doctor --root . --source .
 - 自动化可用 `install --yes` 一次完成预览与执行，仍保留冲突；团队初次部署建议先用上面的两步。退出码：`0` 成功，`1` 失败，`2` 部分部署。
 - 共享环境包可用 `--source` 指向可信本地目录或已登录的 SMB 共享；`--root` 始终是写入目标。GUI 可在「环境来源」读取共享路径。安装器不写回环境源，也不保存共享登录凭据。
 
-> AgentEnv 配置已有客户端，不替你安装 AI 客户端、不运行 Tool、不启动或连接 MCP。客户端名称和图标仅用于识别各自产品，归各自权利人所有。
+> AgentEnv 配置已有客户端，不替你安装 AI 客户端、不运行 Tool，也不会自动启动或连接 MCP。客户端名称和图标仅用于识别各自产品，归各自权利人所有。
+
+
+### 验证 MCP
+
+安装完成后点击 **验证 MCP**，或在项目根目录执行 `agentenv mcp-check --json`。
+CLI 默认使用本地安装记录中的岗位与可选 MCP；也可以指定 `--role`，重复指定 `--mcp`，
+或以 `--no-optional-mcp` 仅验证必装 MCP。使用独立环境来源时再次指定 `--source`。
+请只对可信环境执行此检查：它会启动清单中的本地命令或连接远端地址，但不会执行任何业务工具，
+也不会改写客户端配置。它验证环境清单对应的服务，不代表每个客户端都已成功注册。
+可在各服务的 `mcp.json` 声明 `"expectedTools": ["tool_name"]`，让检查验证工具名。
+健康检查失败与安装结果分开；CLI 返回退出码 1 并保留逐项报告。
+
+同名手工 MCP 默认保留。确认页可逐项勾选替换，重新检查后再部署；原始客户端配置会先备份。CLI 在 plan 和 apply 同时传入相同的 --override-mcp CLIENT/ID，并用计划 ID 确认。
+
+### 工具初始化
+
+有自定义初始化步骤的本地 Tool 可在 tool.json 增加 setup 对象：kind 为 powershell，script 为包内 .ps1 相对路径，arguments 与 writes 分别声明参数及预期写入范围，可选 label 和 followUp。确认页默认不勾选。安装器不绕过系统脚本策略；只勾选可信脚本，writes 是影响提示而非沙箱。使用外部环境源时不注册脚本。
+CLI 在部署后先用 agentenv setup-tool --tool ID 预览，再带预览返回的 --setup-id 执行。初始化失败不回滚已完成的环境部署。
+
+### 能力依赖与初始化说明
+
+在 Tool 的 tool.json、MCP 的 mcp.json 或 Skill 同目录的可选 skill.json 里声明 dependencies 数组。统一字段：name（必填）、version（可选）、action（必填）、detail（可选）。动作：
+
+- require：仅要求，不自动安装。
+- manual：需要手动准备。
+- install-if-missing / install：仅用于有 setup 的 Tool，说明勾选初始化后按需安装或安装。
+
+dependencies 只展示，不探测机器、不解释安装命令，也不决定脚本权限。setup.description 可用一行话说明初始化会做什么，在能力卡片和最终确认页展示。已有 setup 的执行规则不变；远端环境可展示说明，但不能注册或执行初始化脚本。

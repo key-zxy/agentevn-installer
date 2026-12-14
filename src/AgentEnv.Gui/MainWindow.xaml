@@ -67,6 +67,78 @@
     </DockPanel>
    </Border>
   </DataTemplate>
+  <Style x:Key="AccessoryLabel" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <DataTemplate x:Key="DependencyHintRow">
+   <Grid Margin="0,4,0,0">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Border Grid.Column="1" Margin="10,0,0,0" Padding="8,3" CornerRadius="{StaticResource PillRadius}" VerticalAlignment="Top">
+     <Border.Style>
+      <Style TargetType="Border">
+       <Setter Property="Background" Value="#E1EAF5"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Action}" Value="manual"><Setter Property="Background" Value="#F8EBD5"/></DataTrigger>
+        <DataTrigger Binding="{Binding Action}" Value="require"><Setter Property="Background" Value="#E9EDF2"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Border.Style>
+     <TextBlock Text="{Binding BadgeLabel}">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource AccessoryLabel}">
+        <Setter Property="Foreground" Value="#2D537F"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Action}" Value="manual"><Setter Property="Foreground" Value="#78501D"/></DataTrigger>
+         <DataTrigger Binding="{Binding Action}" Value="require"><Setter Property="Foreground" Value="#4E5967"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </Border>
+    <TextBlock Text="{Binding Identity}" ToolTip="{Binding Detail}" Foreground="#1F3955" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,2"/>
+   </Grid>
+  </DataTemplate>
+  <DataTemplate x:Key="CapabilityAccessories">
+   <StackPanel>
+    <Border Background="#F2F7FE" BorderBrush="#D9E7F7" BorderThickness="1" CornerRadius="{StaticResource InsetRadius}" Padding="10,7,10,8" Margin="0,9,0,0">
+     <Border.Style>
+      <Style TargetType="Border">
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Dependencies}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        <DataTrigger Binding="{Binding Dependencies.Length}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Border.Style>
+     <StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+       <Path Data="M2,4 L7,1 L12,4 L7,7 Z M2,4 V10 L7,13 L12,10 V4 M7,7 V13" Stroke="#315D8D" StrokeThickness="1.3" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+       <TextBlock Text="依赖环境" Style="{StaticResource AccessoryLabel}" Foreground="#315D8D"/>
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Dependencies}" ItemTemplate="{StaticResource DependencyHintRow}"/>
+     </StackPanel>
+    </Border>
+    <Border Background="#EFF8F4" BorderBrush="#D2E9DF" BorderThickness="1" CornerRadius="{StaticResource InsetRadius}" Padding="10,7,10,8" Margin="0,7,0,0">
+     <Border.Style>
+      <Style TargetType="Border">
+       <Style.Triggers><DataTrigger Binding="{Binding SetupDescription}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+      </Style>
+     </Border.Style>
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Path Data="M8,1 L2,8 L6,8 L5,13 L12,6 L8,6 Z" Stroke="#1D6B54" StrokeThickness="1.3" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+       <TextBlock Text="初始化说明" Style="{StaticResource AccessoryLabel}" Foreground="#1D6B54"/>
+       <Border Background="#DCEFE7" Padding="6,1" CornerRadius="{StaticResource PillRadius}" Margin="8,0,0,0">
+        <TextBlock Text="需确认" Style="{StaticResource AccessoryLabel}" Foreground="#265F50"/>
+       </Border>
+      </StackPanel>
+      <TextBlock Text="{Binding SetupDescription}" Foreground="#3D6257" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <TextBlock Text="仅可信本地环境可执行" Foreground="#4D6D62" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </DataTemplate>
   <DataTemplate x:Key="CapabilityCard">
    <Border Style="{StaticResource CardShell}" Margin="0,0,0,8" MinHeight="64">
     <DockPanel LastChildFill="True">
@@ -83,6 +155,7 @@
        </TextBlock.Style>
       </TextBlock>
       <TextBlock Text="{Binding Description}" Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,0"/>
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CapabilityAccessories}" HorizontalContentAlignment="Stretch" IsTabStop="False"/>
      </StackPanel>
     </DockPanel>
    </Border>
@@ -139,19 +212,64 @@
      <TextBlock x:Name="PageDescription" Style="{StaticResource Secondary}" Margin="0,7,0,22"/>
      <StackPanel x:Name="RolePage">
       <Border Style="{StaticResource CardShell}" Padding="8,5" Margin="0,0,0,12">
-       <Expander x:Name="SourcePanel" Header="环境来源">
-        <StackPanel Margin="7,2,7,6">
-         <TextBlock x:Name="CurrentSource" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,6"/>
-         <TextBlock Text="填写可信团队共享中包含 env-* 的目录。若需要登录，请在 Windows 对话框输入网盘账号；部署器不保存凭据。" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,6"/>
-         <TextBox x:Name="SharedPath" Style="{StaticResource LogSurface}" Padding="9,7" TextWrapping="NoWrap"
-                  AutomationProperties.Name="局域网共享路径" ToolTip="例如：\\nas\team\demo\agentenv 或 Z:\demo\agentenv"/>
-         <DockPanel LastChildFill="False" Margin="0,7,0,2">
-          <Button x:Name="ReadSharedButton" Content="读取共享环境" Click="ReadShared" Style="{StaticResource CompactButton}"/>
-          <Button x:Name="UseLocalButton" Content="切回随附环境" Click="UseLocal" Style="{StaticResource CompactButton}" Visibility="Collapsed"/>
-         </DockPanel>
-         <TextBlock x:Name="SourceMessage" Style="{StaticResource Secondary}" FontSize="12" AutomationProperties.LiveSetting="Polite"/>
-        </StackPanel>
-       </Expander>
+       <StackPanel Margin="7,4,7,5">
+        <TextBlock Text="环境来源" FontWeight="SemiBold" Margin="0,0,0,7"/>
+        <TabControl x:Name="SourcePanel" SelectedIndex="0" SelectionChanged="SelectSourceTab"
+                    AutomationProperties.Name="环境来源页签">
+         <TabControl.Template>
+          <ControlTemplate TargetType="TabControl">
+           <StackPanel>
+            <TabPanel IsItemsHost="True" Margin="0,0,0,6"/>
+            <ContentPresenter ContentSource="SelectedContent"/>
+           </StackPanel>
+          </ControlTemplate>
+         </TabControl.Template>
+         <TabControl.ItemContainerStyle>
+          <Style TargetType="TabItem">
+           <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+           <Setter Property="Cursor" Value="Hand"/>
+           <Setter Property="Template">
+            <Setter.Value>
+             <ControlTemplate TargetType="TabItem">
+              <Border x:Name="TabSurface" Background="{StaticResource Surface}" CornerRadius="{StaticResource InsetRadius}"
+                      BorderBrush="{StaticResource Hairline}" BorderThickness="1" Padding="18,6" Margin="0,0,6,0">
+               <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" RecognizesAccessKey="True"/>
+              </Border>
+              <ControlTemplate.Triggers>
+               <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="TabSurface" Property="Background" Value="#E6F0FC"/>
+                <Setter TargetName="TabSurface" Property="BorderBrush" Value="#9BBCE1"/>
+                <Setter Property="Foreground" Value="#214F83"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+               </Trigger>
+               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TabSurface" Property="Opacity" Value=".65"/></Trigger>
+              </ControlTemplate.Triggers>
+             </ControlTemplate>
+            </Setter.Value>
+           </Setter>
+          </Style>
+         </TabControl.ItemContainerStyle>
+         <TabItem Header="本地">
+          <StackPanel Margin="0,3,0,3">
+           <TextBlock x:Name="LocalSourceHint" Style="{StaticResource Secondary}" FontSize="12"/>
+           <Button x:Name="UseLocalButton" Content="使用本地环境" Click="UseLocal" Style="{StaticResource CompactButton}"
+                   HorizontalAlignment="Left" Margin="0,7,0,0" Visibility="Collapsed"/>
+          </StackPanel>
+         </TabItem>
+         <TabItem Header="远端">
+          <StackPanel Margin="0,3,0,3">
+           <TextBlock Text="填写团队共享中包含 env-* 的目录。需要登录时请使用 Windows 的认证窗口，部署器不保存账号或密码。"
+                      Style="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"/>
+           <TextBox x:Name="SharedPath" Style="{StaticResource LogSurface}" Padding="9,7" TextWrapping="NoWrap"
+                    AutomationProperties.Name="局域网共享路径" ToolTip="例如：\\nas\team\demo\agentenv 或 Z:\demo\agentenv"/>
+           <Button x:Name="ReadSharedButton" Content="读取远端环境" Click="ReadShared" Style="{StaticResource CompactButton}"
+                   HorizontalAlignment="Left" Margin="0,7,0,2"/>
+          </StackPanel>
+         </TabItem>
+        </TabControl>
+        <TextBlock x:Name="CurrentSource" Style="{StaticResource Secondary}" FontSize="12" Margin="0,7,0,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="SourceMessage" Style="{StaticResource Secondary}" FontSize="12" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+       </StackPanel>
       </Border>
       <UniformGrid x:Name="RolesPanel" Columns="2"/>
       <Border Style="{StaticResource CardShell}" Margin="0,8,0,0">
@@ -194,8 +312,38 @@
      <TextBlock x:Name="ReportDescription" Style="{StaticResource Secondary}" Margin="0,7,0,17"/>
      <Button x:Name="ResultDoctorButton" Click="CheckEnvironment" Content="检查当前环境"
              Style="{StaticResource CompactButton}" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+     <StackPanel x:Name="McpHealthPanel" Visibility="Collapsed" Margin="0,0,0,12">
+      <Button x:Name="McpHealthButton" Click="CheckDeployedMcp" Content="验证 MCP"
+              Style="{StaticResource CompactButton}" HorizontalAlignment="Left"
+              ToolTip="会启动环境包声明的本地命令或连接远端服务；只检查握手和工具列表。"/>
+      <TextBlock x:Name="McpHealthText" Style="{StaticResource Secondary}" Margin="0,8,0,0"
+                 TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
      <ProgressBar x:Name="Progress" Style="{StaticResource ThinProgress}" IsIndeterminate="True" Margin="0,0,0,16"
                   Visibility="Collapsed" AutomationProperties.Name="正在处理"/>
+     <Border x:Name="InventoryPanel" Style="{StaticResource CardShell}" Visibility="Collapsed" Margin="0,0,0,12">
+        <StackPanel>
+         <TextBlock Text="本次部署清单" Style="{StaticResource SectionTitle}"/>
+         <TextBlock x:Name="InventoryInfo" Style="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,8"/>
+         <StackPanel x:Name="InventoryGroups" AutomationProperties.Name="本次部署能力及依赖"/>
+        </StackPanel>
+       </Border>
+       <Border x:Name="ToolSetupPanel" Style="{StaticResource CardShell}" Visibility="Collapsed" Margin="0,0,0,12">
+      <StackPanel>
+       <TextBlock Text="初始化结果" FontWeight="SemiBold"/>
+       <TextBlock x:Name="ToolSetupStatus" Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+       <Button x:Name="RetryToolSetupButton" Content="重试失败的初始化" Click="RetryToolSetup" Margin="0,8,0,0"
+               Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Visibility="Collapsed"/>
+      </StackPanel>
+     </Border>
+     <Border x:Name="McpOverridePanel" Style="{StaticResource CardShell}" Visibility="Collapsed" Margin="0,0,0,12">
+      <StackPanel>
+       <TextBlock Text="MCP 替换选项" FontWeight="SemiBold"/>
+       <TextBlock Text="默认保留旧注册。勾选后先重新检查，确认部署时才替换，原配置会备份到本地。"
+                  Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,5,0,6"/>
+       <StackPanel x:Name="McpOverrideRows" />
+      </StackPanel>
+     </Border>
      <Border x:Name="ReviewSummary" Style="{StaticResource CardShell}" Margin="0,0,0,12">
       <StackPanel>
        <TextBlock x:Name="Summary" LineHeight="21" TextWrapping="Wrap"/>

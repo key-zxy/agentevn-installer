@@ -70,3 +70,22 @@ static void Scenario(string mode)
 Scenario("normal");
 Scenario("external");
 Scenario("locked");
+
+
+{
+    var info = System.Text.Json.Nodes.JsonNode.Parse("""
+        {"dependencies":[{"name":"Node.js","version":">=22.20","action":"install-if-missing"},
+        {"name":"Unity Editor","action":"manual","detail":"启动目标项目"}]}
+        """)!.AsObject();
+    var deps = CapabilityDependency.Read(info, "sample", hasSetup: true);
+    Require(deps.Length == 2 && deps[0].Display.Contains("Node.js >=22.20") && deps[1].Display.Contains("手动准备"), "Dependency metadata");
+    try
+    {
+        _ = CapabilityDependency.Read(info, "sample");
+        throw new Exception("Without setup, install metadata should be rejected");
+    }
+    catch (InvalidDataException) { }
+    var card = new Capability(CapabilityKind.Tool, "Test", "Test", Dependencies: deps, SetupDescription: "准备桥接");
+    Require(card.DependencySummary?.Contains("缺少时安装") == true && card.SetupSummary?.Contains("准备桥接") == true, "Capability summaries");
+    Console.WriteLine("PASS dependency metadata and setup summary");
+}

@@ -67,6 +67,13 @@ public partial class MainWindow : Window
     private string? _previewPlanId;
     private bool _partialResult;
     private PortableTransaction? _shownReview;
+    private readonly Dictionary<string, CheckBox> _setupChoices = new(StringComparer.OrdinalIgnoreCase);
+    private ToolSetupPlan[] _attemptedSetups = Array.Empty<ToolSetupPlan>();
+    private ToolSetupPlan[] _failedSetups = Array.Empty<ToolSetupPlan>();
+    private readonly Dictionary<string, CheckBox> _mcpChoices = new(StringComparer.OrdinalIgnoreCase);
+    private string[] SelectedMcpOverrides() => _mcpChoices.Where(x => x.Value.IsChecked == true).Select(x => x.Key).ToArray();
+    private bool McpChoicesChanged() => _plan != null &&
+        !SelectedMcpOverrides().ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_plan.OverrideMcp);
     private readonly Dictionary<string, CheckBox> _conflictChoices = new(StringComparer.OrdinalIgnoreCase);
 
     public MainWindow()
@@ -91,7 +98,7 @@ public partial class MainWindow : Window
             if (_localSource == null)
             {
                 _error = "没有找到随附环境包。填写局域网共享路径后即可继续。";
-                SourcePanel.IsExpanded = true;
+
                 SourceMessage.Text = _error;
             }
         }
@@ -153,9 +160,21 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(previousShare, shared)) previousShare?.Dispose();
     }
 
+    private bool SourceTabMatches => SourcePanel.SelectedIndex == (_shared == null ? 0 : 1);
+
+    private void SelectSourceTab(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || _wizard.Step != Step.Role || !ReferenceEquals(e.Source, SourcePanel)) return;
+        if (!SourceTabMatches)
+            SourceMessage.Text = SourcePanel.SelectedIndex == 1 ? "读取并校验成功后才会切换到远端。" :
+                _localSource == null ? "此项目没有随附环境包。" : "点击「使用本地环境」后切回随附环境。";
+        else SourceMessage.Text = "";
+        Render();
+    }
+
     private async void ReadShared(object sender, RoutedEventArgs e)
     {
-        if (_wizard.IsBusy || !_clientReady || _root == null || _wizard.Step != Step.Role) return;
+        if (_wizard.IsBusy || !_clientReady || _root == null || _wizard.Step != Step.Role || SourcePanel.SelectedIndex != 1) return;
         var path = SharedPath.Text;
         var owner = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         _wizard.IsBusy = true;
@@ -179,7 +198,10 @@ public partial class MainWindow : Window
         finally { _wizard.IsBusy = false; Render(); }
     }
 
-    private async void UseLocal(object sender, RoutedEventArgs e) => await LoadLocalAsync();
+    private async void UseLocal(object sender, RoutedEventArgs e)
+    {
+        if (_clientReady && _wizard.Step == Step.Role && SourcePanel.SelectedIndex == 0) await LoadLocalAsync();
+    }
 
     private async Task LoadLocalAsync(bool initial = false)
     {
@@ -198,7 +220,7 @@ public partial class MainWindow : Window
             if (initial)
             {
                 _error = ex.Message;
-                SourcePanel.IsExpanded = true;
+
             }
             SourceMessage.Text = "未切换来源：" + ex.Message;
         }
@@ -338,6 +360,9 @@ public partial class MainWindow : Window
                     row.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                     row.Children.Add(new TextBlock { Text = card.OriginalName ?? id, Style = (Style)FindResource("IdentifierText") });
                     row.Children.Add(new TextBlock { Text = card.Description, Style = (Style)FindResource("Secondary"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0) });
+                    row.Children.Add(new ContentControl { Content = card,
+                        ContentTemplate = (DataTemplate)FindResource("CapabilityAccessories"),
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false });
                     var remembered = card.Kind switch
                     {
                         CapabilityKind.Tool => _previous.OptionalTools,
@@ -414,13 +439,16 @@ public partial class MainWindow : Window
         static string Unknown(string value, string label) => value.Length == 0 ? label : value;
         var roleLocal = Unknown(roleVersion, "未部署") + (switchingRole && roleVersion.Length > 0 ? "（上次部署）" : "");
         var sourceLabel = _shared == null ? (_localSource == null ? "未选择" : "随附环境") : _shared.DisplayPath;
-        SourcePanel.Header = _shared == null ? "环境来源 · " + sourceLabel : "环境来源 · 局域网共享";
+        SourcePanel.IsEnabled = !_wizard.IsBusy && _clientReady;
+        LocalSourceHint.Text = _localSource == null ? "未发现随附环境。可以切到远端读取团队共享。" :
+            "从本项目随附的 env-* 目录读取。";
+        if (!SourceTabMatches) sourceLabel += "（尚未切换）";
         CurrentSource.Text = "当前来源：" + sourceLabel;
         SharedPath.IsEnabled = !_wizard.IsBusy && _clientReady;
         ReadSharedButton.IsEnabled = !_wizard.IsBusy && _clientReady;
         UseLocalButton.Visibility = _shared != null && _localSource != null ? Visibility.Visible : Visibility.Collapsed;
         UseLocalButton.IsEnabled = !_wizard.IsBusy;
-        RolesPanel.IsEnabled = !_wizard.IsBusy;
+        RolesPanel.IsEnabled = !_wizard.IsBusy && SourceTabMatches;
         DoctorButton.IsEnabled = !_wizard.IsBusy && _root != null;
         ResultDoctorButton.IsEnabled = !_wizard.IsBusy && _root != null;
         ResultDoctorButton.Visibility = _wizard.Step == Step.Result && !_wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
@@ -438,9 +466,17 @@ public partial class MainWindow : Window
             $"已选 {_optional.Count(s => s.Value.Box.IsChecked == true)} / {_optional.Count} 项";
         if (_plan != null)
             Summary.Text = $"岗位  {_wizard.Role?.Label ?? _plan.Role}\n项目  {_plan.Root}\n来源  {sourceLabel}\n客户端  {string.Join("、", _adapters.Values.Where(c => _plan.Tools.Contains(c.Id)).Select(c => c.Label))}\n可选能力  {(!_optional.Values.Any(v => v.Box.IsChecked == true) ? "不新增" : string.Join("、", _optional.Values.Where(v => v.Box.IsChecked == true).Select(v => v.Title)))}";
-        Impact.Text = "工具和工作流文件一并预览，部署到项目本地；不安装全局 CLI、不启动工具或 MCP，也不提交 SVN。";
+        Impact.Text = "能力部署到项目本地，MCP 只注册不启动。运行依赖仅按你勾选的工具初始化项安装，不提交 SVN。";
         BackButton.Visibility = _wizard.Step == Step.Role ? Visibility.Collapsed : Visibility.Visible;
         BackButton.IsEnabled = !_wizard.IsBusy;
+        InventoryPanel.Visibility = _wizard.Step == Step.Review && _shownReview?.Inventory.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        ToolSetupPanel.Visibility = _wizard.Step == Step.Result && _attemptedSetups.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        RetryToolSetupButton.Visibility = _wizard.Step == Step.Result && _failedSetups.Length > 0 && !_wizard.IsBusy
+            ? Visibility.Visible : Visibility.Collapsed;
+        McpOverridePanel.Visibility = _wizard.Step == Step.Review && _mcpChoices.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         OnlineNotice.Visibility = _wizard.Step == Step.Review && _shownReview?.OnlineMcp.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SafeArea.Visibility = _wizard.Step == Step.Review && _shownReview != null ? Visibility.Visible : Visibility.Collapsed;
         ConflictArea.Visibility = _wizard.Step == Step.Review && _conflictChoices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -451,6 +487,7 @@ public partial class MainWindow : Window
         Progress.Visibility = _wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         NextButton.Content = _wizard.Step switch {
             Step.Optional => "检查计划", Step.Review when _wizard.IsBusy => "检查中",
+            Step.Review when McpChoicesChanged() => "检查所选 MCP 替换",
             Step.Review when _readyToApply && _shownReview is { } review &&
                 (review.Manual.Count > 0 || _conflictChoices.Values.Any(x => x.IsChecked != true)) =>
                     ReadyCount(review) > 0 ? $"部署可用的 {ReadyCount(review)} 项" :
@@ -460,8 +497,9 @@ public partial class MainWindow : Window
             Step.Result when _wizard.IsBusy => "部署中", Step.Result => "完成", _ => "继续"
         };
         NextButton.IsEnabled = !_wizard.IsBusy && (_wizard.Step >= Step.Review || (_error == null && _wizard.Role != null && _root != null)) &&
-            (_wizard.Step != Step.Client || selected.Length > 0);
-        NextButton.IsDefault = _wizard.Step != Step.Review || !_readyToApply;
+            (_wizard.Step != Step.Client || selected.Length > 0) &&
+            (_wizard.Step != Step.Role || SourceTabMatches);
+        NextButton.IsDefault = _wizard.Step != Step.Review || !_readyToApply || McpChoicesChanged();
     }
 
     private int ReadyCount(PortableTransaction plan) => plan.SafeFileCount + plan.Recoveries.Count +
@@ -482,15 +520,37 @@ public partial class MainWindow : Window
     private void ShowReview(PortableTransaction? plan)
     {
         _shownReview = plan;
+        InventoryGroups.Children.Clear();
+        _dependencyStatuses.Clear();
         OnlineEntries.ItemsSource = plan?.OnlineMcp.Select(item => item.Id + " · " + item.Url +
             (item.CredentialName is { } name ? "\n凭据引用：" + name : "") +
             "\n" + (item.Clients.Length == 0 ? "所选客户端不会自动注册此项" : "适用客户端：" + string.Join("、", item.Clients))).ToArray();
         _conflictChoices.Clear();
+        _setupChoices.Clear();
+        ToolSetupStatus.Text = "";
+        _attemptedSetups = Array.Empty<ToolSetupPlan>();
+        _failedSetups = Array.Empty<ToolSetupPlan>();
+        _mcpChoices.Clear();
+        McpOverrideRows.Children.Clear();
+        foreach (var candidate in plan?.McpOverrides ?? Array.Empty<McpOverride>())
+        {
+            var checkbox = new CheckBox
+            {
+                Content = $"{candidate.Key} · {candidate.Path}",
+                IsChecked = _plan?.OverrideMcp.Contains(candidate.Key, StringComparer.OrdinalIgnoreCase) == true,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            checkbox.Checked += (_, _) => Render();
+            checkbox.Unchecked += (_, _) => Render();
+            _mcpChoices.Add(candidate.Key, checkbox);
+            McpOverrideRows.Children.Add(checkbox);
+        }
         ConflictRows.Children.Clear();
         SafeChanges.IsExpanded = false;
         SafeRows.ItemsSource = null;
         ShowManual(Array.Empty<ManualIssue>(), false);
         if (plan == null) { Render(); return; }
+        ShowInventory(plan);
         var conflictPaths = plan.Conflicts.Select(x => x.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var safe = plan.Edits.Where(x => x.Relative != PortableEngine.StatePath && !conflictPaths.Contains(x.Relative))
             .Select(x => $"{(x.Before == null ? "新增" : x.After == null ? "移除旧版" : "更新")} · {x.Relative}")
@@ -516,6 +576,73 @@ public partial class MainWindow : Window
         }
         ShowManual(plan.Manual, false);
         RefreshConflictConsent();
+    }
+
+    private readonly List<(string Id, string Label, TextBlock Text)> _dependencyStatuses = new();
+
+    private void ShowInventory(PortableTransaction plan)
+    {
+        foreach (var kind in new[] { CapabilityKind.Tool, CapabilityKind.Mcp, CapabilityKind.Skill, CapabilityKind.Spec })
+        {
+            var items = plan.Inventory.Where(x => x.Kind == kind).ToArray();
+            if (items.Length == 0) continue;
+            var rows = new StackPanel();
+            var title = kind switch { CapabilityKind.Tool => "工具", CapabilityKind.Mcp => "MCP",
+                CapabilityKind.Skill => "Skill", _ => "Spec 规范" };
+            var group = new Expander { Header = $"{title} · {items.Length} 项",
+                IsExpanded = kind is CapabilityKind.Tool or CapabilityKind.Mcp, Content = rows,
+                Margin = new Thickness(0, 3, 0, 5) };
+            InventoryGroups.Children.Add(group);
+            foreach (var item in items)
+            {
+                var row = new StackPanel();
+                row.Children.Add(new TextBlock { Text = item.Title, FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap });
+                var identity = item.Title == item.Id ? item.Action : $"{item.Id} · {item.Action}";
+                row.Children.Add(new TextBlock { Text = identity, Style = (Style)FindResource("Secondary"),
+                    FontSize = 11, Margin = new Thickness(0, 2, 0, 0) });
+                var setup = kind == CapabilityKind.Tool
+                    ? plan.ToolSetups.FirstOrDefault(x => x.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase)) : null;
+                var install = setup == null ? [] : item.Dependencies
+                    .Where(d => d.Action is "install" or "install-if-missing").ToArray();
+                foreach (var dependency in install)
+                {
+                    var text = new TextBlock { TextWrapping = TextWrapping.Wrap, ToolTip = dependency.Detail,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 83, 127)),
+                        FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+                    row.Children.Add(text);
+                    _dependencyStatuses.Add((item.Id, $"{dependency.Identity} · {dependency.BadgeLabel}", text));
+                }
+                if (setup != null)
+                {
+                    var box = new CheckBox
+                    {
+                        Content = install.Length == 0 ? "运行初始化（未声明安装依赖）" : "安装上述依赖并初始化",
+                        ToolTip = setup.Description,
+                        Margin = new Thickness(0, 7, 0, 0)
+                    };
+                    System.Windows.Automation.AutomationProperties.SetName(box, $"确认初始化 {item.Title}");
+                    _setupChoices.Add(item.Id, box);
+                    box.Checked += (_, _) => RefreshInventorySetupStatus();
+                    box.Unchecked += (_, _) => RefreshInventorySetupStatus();
+                    row.Children.Add(box);
+                }
+                rows.Children.Add(new Border { Child = row, Style = (Style)FindResource("CardShell"),
+                    Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(10, 4, 1, 3) });
+            }
+        }
+        RefreshInventorySetupStatus();
+    }
+
+    private void RefreshInventorySetupStatus()
+    {
+        if (_shownReview is not { } plan) return;
+        var count = _setupChoices.Values.Count(x => x.IsChecked == true);
+        InventoryInfo.Text = $"已选 {plan.Inventory.Length} 项能力 · 已勾选 {count} 项工具初始化。内容相同不会重写；文件差异见下方。";
+        foreach (var (id, label, text) in _dependencyStatuses)
+            text.Text = label + (_setupChoices.TryGetValue(id, out var box)
+                ? box.IsChecked == true ? " · 已勾选初始化" : " · 未勾选，不安装"
+                : " · 此来源不自动执行");
     }
 
     private void ShowManual(IEnumerable<ManualIssue> items, bool result)
@@ -589,7 +716,7 @@ public partial class MainWindow : Window
         }
         else if (_wizard.Step == Step.Review)
         {
-            var apply = _readyToApply;
+            var apply = _readyToApply && !McpChoicesChanged();
             if (apply) ShowStep(Step.Result);
             await Execute(apply);
         }
@@ -602,9 +729,16 @@ public partial class MainWindow : Window
         _wizard.IsBusy = true;
         _readyToApply = false;
         var plan = _plan;
+        if (!apply)
+        {
+            var selection = SelectedMcpOverrides();
+            plan = _plan = plan with { OverrideMcp = selection };
+        }
         var approved = _conflictChoices.Where(x => x.Value.IsChecked == true).Select(x => x.Key).ToArray();
         _partialResult = false;
         if (!apply) { plan.Checked = null; _previewPlanId = null; ShowReview(null); }
+        McpHealthPanel.Visibility = Visibility.Collapsed;
+        McpHealthText.Text = "";
         ReportTitle.Text = apply ? "正在部署项目环境" : "检查部署计划";
         ReportDescription.Text = apply ? "正在按已选范围写入；未选覆盖的文件保持原样。" : "检查配置和文件；会区分可直接部署、需要决定和需手工处理。";
         LogBox.Clear();
@@ -627,6 +761,13 @@ public partial class MainWindow : Window
                 var planId = _previewPlanId ?? throw new InvalidOperationException("缺少已确认的计划 ID，请重新检查。");
                 var result = await CliBridge.ApplyAsync(plan, planId, approved);
                 lines.AddRange(result.Log);
+                _attemptedSetups = snapshot.ToolSetups.Where(s => _setupChoices.TryGetValue(s.Id, out var box) &&
+                    box.IsChecked == true).ToArray();
+                if (_attemptedSetups.Length > 0)
+                {
+                    Render();
+                    await RunToolSetups(plan.Root, _attemptedSetups);
+                }
                 var selected = approved.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var kept = snapshot.Conflicts.Where(x => !selected.Contains(x.Relative))
                     .Select(x => new ManualIssue(x.Relative, null, "按你的选择保留本机版本。", ""));
@@ -638,6 +779,7 @@ public partial class MainWindow : Window
                 ReportDescription.Text = $"已处理 {made} 项。" +
                     (_partialResult ? $"保留或跳过 {followups.Length} 项；未把本次目标版本记为完整部署。" : "") +
                     "请重启已配置的客户端。";
+                McpHealthPanel.Visibility = Visibility.Visible;
                 Status.Text = _partialResult ? "部分部署完成，未覆盖保留项" : "已完成";
             }
             LogBox.Text = string.Join(Environment.NewLine, lines);
@@ -651,6 +793,61 @@ public partial class MainWindow : Window
             Status.Text = "有问题，请先处理";
         }
         finally { _wizard.IsBusy = false; Render(); }
+    }
+
+    private async Task RunToolSetups(string root, ToolSetupPlan[] steps)
+    {
+        var done = new List<string>();
+        var failed = new List<ToolSetupPlan>();
+        foreach (var step in steps)
+        {
+            ToolSetupStatus.Text = string.Join(Environment.NewLine, done.Append($"正在初始化 {step.Label}……"));
+            try
+            {
+                var outcome = await CliBridge.SetupToolAsync(root, step);
+                done.Add($"{step.Label}：{outcome.Message}" + (outcome.FollowUp is { } note ? " " + note : ""));
+                if (!outcome.Ok) failed.Add(step);
+            }
+            catch (Exception ex)
+            {
+                failed.Add(step);
+                done.Add($"{step.Label} 未初始化：{ex.Message}");
+            }
+        }
+        _failedSetups = failed.ToArray();
+        ToolSetupStatus.Text = string.Join(Environment.NewLine, done);
+    }
+
+    private async void RetryToolSetup(object sender, RoutedEventArgs e)
+    {
+        if (_plan == null || _wizard.IsBusy || _failedSetups.Length == 0) return;
+        _wizard.IsBusy = true;
+        Render();
+        try { await RunToolSetups(_plan.Root, _failedSetups); }
+        finally { _wizard.IsBusy = false; Render(); }
+    }
+
+    private async void CheckDeployedMcp(object sender, RoutedEventArgs e)
+    {
+        if (_plan is not { } plan || _wizard.IsBusy) return;
+        _wizard.IsBusy = true;
+        McpHealthButton.IsEnabled = false;
+        McpHealthText.Text = "正在验证 MCP 握手和工具列表……";
+        Render();
+        try
+        {
+            var report = await CliBridge.CheckMcpAsync(plan);
+            McpHealthText.Text = report.Servers.Length == 0 ? "此环境没有需要检查的 MCP。"
+                : string.Join(Environment.NewLine, report.Servers.Select(row =>
+                    row.Ok ? $"通过 · {row.Id}（{row.ToolCount} 个工具）" : $"未通过 · {row.Id}：{row.Detail}"));
+        }
+        catch (Exception ex) { McpHealthText.Text = $"无法完成 MCP 验证：{ex.Message}"; }
+        finally
+        {
+            _wizard.IsBusy = false;
+            McpHealthButton.IsEnabled = true;
+            Render();
+        }
     }
 
     internal async Task VerifyCliBridgeAsync()
@@ -670,6 +867,14 @@ public partial class MainWindow : Window
              (BrandLogo.Visibility != Visibility.Visible || BrandLogo.Source == null)))
             throw new InvalidOperationException("应用图标或页眉标识未加载。");
         if (!DoctorButton.IsEnabled) throw new InvalidOperationException("环境体检入口不可用。");
+        if (SourcePanel.SelectedIndex != 0 || !SourceTabMatches || _shared != null)
+            throw new InvalidOperationException("默认来源应为本地。");
+        SourcePanel.SelectedIndex = 1;
+        if (_shared != null || NextButton.IsEnabled)
+            throw new InvalidOperationException("打开远端页签不能读取网络或继续部署本地环境。");
+        SourcePanel.SelectedIndex = 0;
+        if (!SourceTabMatches || !NextButton.IsEnabled)
+            throw new InvalidOperationException("切回本地页签后应可继续。");
         var sample = new EnvironmentReport("体检演示", new[] {
             new HealthRow(Health.Missing, "样例 · 未注册", "本机缺少 MCP 注册"),
             new HealthRow(Health.Good, "样例 · 文件", "未启动 MCP")
@@ -725,8 +930,10 @@ public partial class MainWindow : Window
             var boxes = groups.SelectMany(group => ((StackPanel)group.Content).Children.OfType<CheckBox>()).ToArray();
             if (PageTitle.Text != Copy("optionalTitle","可选能力") || boxes.Length != _optional.Count ||
                 groups.Length != _optional.Keys.Select(x => x.Kind).Distinct().Count() ||
-                boxes.Any(box => box.Content is not StackPanel panel || panel.Children.Count != 3 ||
-                    panel.Children[1] is not TextBlock { Text.Length: > 0 }))
+                boxes.Any(box => box.Content is not StackPanel panel || panel.Children.Count != 4 ||
+                    panel.Children[1] is not TextBlock { Text.Length: > 0 } ||
+                    panel.Children[3] is not ContentControl { Content: Capability } accessory ||
+                    accessory.ContentTemplate != FindResource("CapabilityAccessories")))
                 throw new InvalidOperationException("可选能力页未正确加载。");
             foreach (var group in groups)
             {
@@ -738,7 +945,42 @@ public partial class MainWindow : Window
                 option.IsChecked = previous;
             }
         }
+        VerifyCapabilityAccessories();
         VerifyConflictLayout();
+    }
+
+    private void VerifyCapabilityAccessories()
+    {
+        var template = (DataTemplate)FindResource("CapabilityAccessories");
+        StackPanel Layout(Capability card)
+        {
+            var root = (StackPanel)template.LoadContent();
+            root.DataContext = card;
+            root.Measure(new Size(320, 500));
+            root.Arrange(new Rect(new Point(), root.DesiredSize));
+            root.UpdateLayout();
+            return root;
+        }
+        var empty = Layout(new(CapabilityKind.Tool, "Fixture", "No dependencies"));
+        if (empty.Children.OfType<Border>().Any(x => x.Visibility != Visibility.Collapsed))
+            throw new InvalidOperationException("没有说明的能力卡片显示了空提示。");
+        var sample = Layout(new(CapabilityKind.Tool, "Fixture", "Capability summary",
+            Dependencies: [new("Python", ">=3.10", "install-if-missing", "Optional detail")],
+            SetupDescription: "Only the configured setup description."));
+        var panels = sample.Children.OfType<Border>().ToArray();
+        if (panels.Length != 2 || panels.Any(x => x.Visibility != Visibility.Visible) ||
+            Equals(panels[0].Background, panels[1].Background))
+            throw new InvalidOperationException("依赖和初始化没有用不同的提示区。");
+        static IEnumerable<TextBlock> Labels(DependencyObject n)
+        {
+            if (n is TextBlock t) yield return t;
+            for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(n); i++)
+                foreach (var child in Labels(System.Windows.Media.VisualTreeHelper.GetChild(n, i))) yield return child;
+        }
+        var texts = Labels(sample).Select(x => x.Text).ToArray();
+        if (!texts.Contains("Python >=3.10") || !texts.Contains("缺少时安装") ||
+            !texts.Contains("Only the configured setup description.") || texts.Contains("Optional detail"))
+            throw new InvalidOperationException("能力卡片未按固定格式渲染。");
     }
 
     private void VerifyCoreGroupFolding()
@@ -787,11 +1029,22 @@ public partial class MainWindow : Window
         {
             Manual = new[] { new ManualIssue(".demo/config.toml", "demo", "MCP 应保留", "核对手工设置") },
             Recoveries = new[] { "恢复 MCP 本地记录" },
-            OnlineMcp = new[] { new OnlineRegistration("example", "https://example.test/mcp", "TEAM_MCP_AUTH", new[] { "样例客户端" }) }
+            OnlineMcp = new[] { new OnlineRegistration("example", "https://example.test/mcp", "TEAM_MCP_AUTH", new[] { "样例客户端" }) },
+            Inventory = [new(CapabilityKind.Tool, "fixture", "Fixture tool", "部署项目工具文件",
+                [new("Python", ">=3.10", "install-if-missing", null), new("Unity Editor", null, "manual", null)])],
+            ToolSetups = [new("fixture", "Fixture setup", "internal/script.ps1", [], ["target"], "setup-id", null)]
         };
         ShowStep(Step.Review);
         ShowReview(_plan.Checked);
         UpdateLayout();
+        if (ToolSetupPanel.Visibility != Visibility.Collapsed || _setupChoices["fixture"].IsChecked == true ||
+            _dependencyStatuses.Count != 1 || !_dependencyStatuses[0].Text.Text.Contains("Python >=3.10") ||
+            !_dependencyStatuses[0].Text.Text.Contains("未勾选"))
+            throw new InvalidOperationException("确认页必须只在工具项下列出会安装的依赖，且默认不运行。");
+        _setupChoices["fixture"].IsChecked = true;
+        if (!_dependencyStatuses[0].Text.Text.Contains("已勾选初始化"))
+            throw new InvalidOperationException("勾选后的依赖安装状态未刷新。");
+        _setupChoices["fixture"].IsChecked = false;
         if (OnlineNotice.Visibility != Visibility.Visible || !OnlineEntries.Items.Cast<string>().Any(entry =>
             entry.Contains("https://example.test/mcp", StringComparison.Ordinal) && entry.Contains("TEAM_MCP_AUTH", StringComparison.Ordinal)))
             throw new InvalidOperationException("在线 MCP 的地址和凭据变量名没有展示在确认页。");

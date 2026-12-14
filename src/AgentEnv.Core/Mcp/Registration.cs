@@ -12,13 +12,22 @@ namespace AgentEnv;
 internal static partial class PortableEngine
 {
     private static void PrepareClientMcp(string root, ClientAdapter adapter, Dictionary<string, McpServer> desired, InstallState previous,
-        InstallState state, List<FileEdit> edits, List<ManualIssue> manual, List<string> recoveries, List<FileEdit> watch)
+        InstallState state, List<FileEdit> edits, List<ManualIssue> manual, List<string> recoveries, List<FileEdit> watch,
+        IReadOnlySet<string> selected, List<McpOverride> overrides, List<FileEdit> backups)
     {
         if (adapter.Codec == null) return;
         var path = adapter.Mcp;
         var tool = adapter.Id;
         var old = previous.Mcp.TryGetValue(tool, out var existing) ? existing : new();
         var localIssues = new List<ManualIssue>();
+        var candidates = new List<McpOverride>();
+        var replaced = false;
+        bool Offer(string id)
+        {
+            var key = $"{tool}/{id}";
+            candidates.Add(new(key, path, id));
+            return selected.Contains(key) && (replaced = true);
+        }
         var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         byte[]? before = null;
         byte[]? after = null;
@@ -41,6 +50,14 @@ internal static partial class PortableEngine
                     throw new InvalidDataException("客户端的托管 MCP 块缺少记录，且与本次配置不同，整块保留。");
                 var outside = managed == null ? original : ReplaceBlock(original, McpBegin, McpEnd, "");
                 var manualIds = InspectMcpTables(outside, table.Table);
+                var managedIds = InspectMcpTables(normalized, table.Table);
+                foreach (var id in desired.Keys.Where(id => manualIds.Contains(id) && !managedIds.Contains(id)))
+                {
+                    var span = ReplaceableMcpTable(original, table.Table, id);
+                    if (span == null || !Offer(id)) continue;
+                    original = original.Remove(span.Index, span.Length);
+                    manualIds.Remove(id);
+                }
 
                 string body;
                 if (ownershipExists && Normalize(recorded!) != normalized)
@@ -94,7 +111,7 @@ internal static partial class PortableEngine
                     if (body.Length != 0) next["@body"] = body;
                     recovered = normalized.Length != 0 && !ownershipExists && normalized == body;
                 }
-                if (normalized != body)
+                if (normalized != body || replaced)
                     after = Utf8.GetBytes(ReplaceBlock(original, McpBegin, McpEnd, body));
             }
             else
@@ -141,13 +158,18 @@ internal static partial class PortableEngine
                     if (modified.Contains(item.Key) || unsupported.Contains(item.Key)) continue;
                     var model = format.Entry(item.Value);
                     // Do not claim a manual entry even if it already matches the desired registration.
-                    var matchingKey = entries.Select(kv => kv.Key).FirstOrDefault(key =>
-                        string.Equals(key, item.Key, StringComparison.OrdinalIgnoreCase));
+                    var matches = entries.Select(kv => kv.Key)
+                        .Where(key => string.Equals(key, item.Key, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    var matchingKey = matches.FirstOrDefault();
                     if (matchingKey != null && !old.ContainsKey(matchingKey))
                     {
-                        if (!JsonNode.DeepEquals(entries[matchingKey], model))
+                        if (JsonNode.DeepEquals(entries[matchingKey], model)) continue;
+                        if (matches.Length != 1 || entries[matchingKey] is not JsonObject || !Offer(item.Key))
+                        {
                             localIssues.Add(new(path, item.Key, "存在同名的手工 MCP 注册，已跳过此项。", checkAgain));
-                        continue;
+                            continue;
+                        }
+                        if (matchingKey != item.Key) entries.Remove(matchingKey);
                     }
                     if (!JsonNode.DeepEquals(entries[item.Key], model))
                     {
@@ -165,11 +187,44 @@ internal static partial class PortableEngine
             manual.Add(new(path, null, ex is InvalidDataException ? ex.Message : "无法安全读取或解析此客户端的 MCP 配置，整份保留。", checkAgain));
             return;
         }
+        overrides.AddRange(candidates);
+        if (replaced && before != null) backups.Add(new(path, before, after));
         if (next.Count > 0) state.Mcp[tool] = next;
         if (!Same(before, after)) edits.Add(new(path, before, after));
-        else if (next.Count > 0) watch.Add(new(path, before, before));
+        else if (next.Count > 0 || candidates.Count > 0) watch.Add(new(path, before, before));
         if (recovered) recoveries.Add($"{path} · 恢复 MCP 托管记录");
         manual.AddRange(localIssues);
+    }
+
+    // Only remove a standalone, unambiguous table of JSON-compatible TOML values.
+    private static Match? ReplaceableMcpTable(string config, string table, string id)
+    {
+        if (config.Contains(new string('"', 3), StringComparison.Ordinal) ||
+            config.Contains(new string((char)39, 3), StringComparison.Ordinal)) return null;
+        var t = Regex.Escape(table);
+        var k = Regex.Escape(id);
+        if (Regex.Matches(config, $@"(?im)^[ \t]*\[\[?[ \t]*(?:{t}|""{t}""|'{t}')[ \t]*\.[ \t]*(?:{k}|""{k}""|'{k}')(?=[ \t.\]])").Count != 1)
+            return null;
+        var match = Regex.Match(config, $@"(?m)^\[{t}\.{k}\][ \t]*\r?\n(?<values>(?:[ \t]*(?:command|args|url)[ \t]*=[^\r\n]+(?:\r?\n|\z))+)");
+        if (!match.Success || !Regex.IsMatch(config[(match.Index + match.Length)..],
+            @"\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]*(?:\[|#[^\r\n]*\z|\z)")) return null;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in Normalize(match.Groups["values"].Value).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Split('=', 2);
+            var key = parts[0].Trim();
+            if (!keys.Add(key)) return null;
+            try
+            {
+                using var value = JsonDocument.Parse(parts[1].Trim());
+                var json = value.RootElement;
+                if (key == "args" ? json.ValueKind != JsonValueKind.Array ||
+                    json.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String) : json.ValueKind != JsonValueKind.String)
+                    return null;
+            }
+            catch (JsonException) { return null; }
+        }
+        return keys.Contains("command") || keys.Contains("url") ? match : null;
     }
 
     // Intentionally prefer a whole-file fallback to splitting noncanonical TOML.

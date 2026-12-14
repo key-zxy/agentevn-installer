@@ -31,7 +31,7 @@ Put 'agentenv\env-review\skills\project-check\SKILL.md' $skill
 Put 'agentenv\env-review\optional-skills\notes\SKILL.md' $skill.Replace('project-check','notes')
 Put 'agentenv\env-common\tools\fixture-tool\tool.json' '{"title":"Fixture tool","description":"A file to synchronize","entry":"notes.txt"}'
 Put 'agentenv\env-common\tools\fixture-tool\notes.txt' 'No scripts are executed.'
-Put 'agentenv\env-review\mcp\fixture-local\mcp.json' '{"transport":"stdio","command":"missing-fixture-command","args":[]}'
+Put 'agentenv\env-review\mcp\fixture-local\mcp.json' '{"transport":"stdio","command":"missing-fixture-command","args":[],"dependencies":[{"name":"Fixture Python","version":">=3.10","action":"manual"}]}'
 Put 'agentenv\env-review\mcp\fixture-remote\mcp.json' '{"transport":"http","url":"https://example.test/mcp","bearerTokenEnv":"FIXTURE_TOKEN"}'
 Put 'agentenv\env-review\optional-tools\chosen-tool\tool.json' '{"title":"Fixture optional tool"}'
 Put 'agentenv\env-review\optional-tools\chosen-tool\README.md' 'This is not executable.'
@@ -55,6 +55,10 @@ Need (@($operator.changes | Where-Object {$_.path -eq 'agentenv/config.yaml'}).C
 $select=@('--role','review','--client','codex','--skill','notes')
 $plan=(RunCli 0 (@('plan')+$select)).preview
 Need ($plan.planId.Length -eq 64 -and $plan.onlineMcp.Count -eq 1) 'plan ID and online MCP'
+Need (@($plan.inventory | Where-Object {$_.id -eq 'project-spec'}).Count -eq 1) 'confirm lists actual spec'
+Need (@($plan.inventory | Where-Object {$_.id -eq 'notes'}).Count -eq 1) 'confirm lists selected skill'
+Need (@($plan.inventory | Where-Object {$_.id -in @('chosen-tool','chosen-mcp')}).Count -eq 0) 'confirm excludes unselected options'
+Need (($plan.inventory | Where-Object {$_.id -eq 'fixture-local'}).dependencies[0].name -eq 'Fixture Python') 'confirm includes declared dependency'
 Need (!(Test-Path -LiteralPath (Join-Path $project 'agentenv\.deployment-state'))) 'preview never writes state'
 
 # Test the WPF entry point against the bundled CLI from an isolated project.
@@ -67,7 +71,16 @@ if($p.ExitCode -ne 0){
  if(Test-Path -LiteralPath $err){Get-Content -LiteralPath $err -Encoding utf8}
  throw "WPF + CLI test failed: $($p.ExitCode)"
 }
-Need (!(Test-Path -LiteralPath (Join-Path $project 'agentenv\.deployment-state'))) 'WPF preview and doctor do not mutate the project'
+Need (!(Test-Path -LiteralPath (Join-Path $project 'agentenv\.deployment-state'))) 'WPF preview and doctor do not apply or write deployment state'
+$workspace=Join-Path $bundle 'workspace'
+Need (Test-Path -LiteralPath $workspace -PathType Container) 'WPF creates a missing installer-side workspace'
+Need (@(Get-ChildItem -LiteralPath $workspace -Force -Filter '.agentenv-worker-*').Count -eq 0) 'WPF cleans up its own worker directory'
+Put 'agentenv\workspace\keep.txt' 'Keep existing workspace files'
+$p=[Diagnostics.Process]::Start($psi)
+if(!$p.WaitForExit(60000)){$p.Kill();throw 'Second WPF workspace test timed out'}
+Need ($p.ExitCode -eq 0) 'WPF reuses an existing workspace'
+Need ((Get-Content -Raw -LiteralPath (Join-Path $workspace 'keep.txt')) -eq 'Keep existing workspace files') 'existing workspace file is preserved'
+Need (@(Get-ChildItem -LiteralPath $workspace -Force -Filter '.agentenv-worker-*').Count -eq 0) 'worker directory removed while other content remains'
 
 Put 'AGENTS.md' 'Team manual content changed after preview.'
 $null=RunCli 1 (@('apply','--plan-id',$plan.planId)+$select)

@@ -25,7 +25,10 @@ internal static class Entry
                     agentenv apply  --role ID --client ID --plan-id SHA256 [--skill ID] [--override RELATIVE_PATH] [--root PATH] [--source PATH] [--json]
                     agentenv install --yes --role ID --client ID [--skill ID] [--root PATH] [--source PATH] [--json]
                     agentenv doctor [--role ID] [--client ID] [--root PATH] [--source PATH] [--json]
-                    Repeat --client, --skill, --tool, --mcp or --override to select multiple entries.
+                    agentenv setup-tool --tool ID [--setup-id SHA256] [--root PATH] [--json]
+                    agentenv mcp-check [--role ID] [--mcp ID] [--root PATH] [--source PATH] [--json]
+                    mcp-check explicitly starts local MCP commands or connects to remote MCP endpoints.
+                    Repeat --client, --skill, --tool, --mcp, --override or --override-mcp CLIENT/ID to select multiple entries.
                     Use --no-optional to deselect all optional capabilities; or --no-optional-skills,
                     --no-optional-tools, --no-optional-mcp to clear only one group.
                     Exit codes: 0 success, 1 error, 2 partial apply (defaults to keeping conflicts).
@@ -41,7 +44,7 @@ internal static class Entry
                 return 0;
             }
             var command = argv[0] == "preview" ? "plan" : argv[0];
-            if (command is not ("list" or "plan" or "apply" or "install" or "doctor"))
+            if (command is not ("list" or "plan" or "apply" or "install" or "doctor" or "mcp-check" or "setup-tool"))
                 throw new ArgumentException("未知命令；运行 agentenv --help 查看用法。");
             var opts = Options.Parse(argv.Skip(1), command);
             var requestedBase = opts.Single("--root");
@@ -55,6 +58,26 @@ internal static class Entry
             var source = opts.Single("--source") is { } p ? Path.GetFullPath(p) : null;
             using var shared = source != null && SharedEnvironment.IsNetworkPath(source) ? SharedEnvironment.Read(source) : null;
             var localSource = shared?.Snapshot ?? source;
+            if (command == "setup-tool")
+            {
+                if (opts.Many("--tool") is not [var toolId]) throw new ArgumentException("setup-tool 需要一个 --tool ID。");
+                var plan = PortableEngine.GetToolSetup(root, toolId);
+                if (opts.Single("--setup-id") is { } setupId)
+                {
+                    var outcome = PortableEngine.RunToolSetupAsync(root, toolId, setupId).GetAwaiter().GetResult();
+                    if (json) Write(new { protocolVersion = Protocol, outcome });
+                    else Console.WriteLine(outcome.Message + (outcome.FollowUp is { } line ? "\n" + line : ""));
+                    return outcome.Ok ? 0 : 1;
+                }
+                if (json) Write(new { protocolVersion = Protocol, setup = plan });
+                else
+                {
+                    Console.WriteLine($"{plan.Label}: {plan.Script} {string.Join(" ", plan.Arguments)}");
+                    foreach (var path in plan.Writes) Console.WriteLine($"  可能写入：{path}");
+                    Console.WriteLine($"确认后传入 --setup-id {plan.SetupId}。只运行你信任的脚本。");
+                }
+                return 0;
+            }
             var catalog = ClientAdapters.Load(root);
             var state = PortableEngine.GetState(root, catalog);
             var lines = new List<string>();
@@ -85,6 +108,20 @@ internal static class Entry
 
             var roleId = opts.Single("--role");
             var clientsSelected = opts.Many("--client");
+            if (command == "mcp-check")
+            {
+                roleId ??= state.Role.Length == 0 ? throw new ArgumentException("请先部署，或指定 --role ID。") : state.Role;
+                var known = PortableEngine.OptionalMcpUnits(localSource ?? root, roleId);
+                var optional = opts.Many("--mcp");
+                if (optional.Length == 0 && state.Role == roleId && !opts.Has("--no-optional-mcp"))
+                    optional = state.OptionalMcp.Where(known.ContainsKey).ToArray();
+                var report = PortableEngine.CheckMcpAsync(root, localSource, roleId, optional).GetAwaiter().GetResult();
+                if (json) Write(new { protocolVersion = Protocol, report });
+                else if (report.Servers.Length == 0) Console.WriteLine("此环境没有需要检查的 MCP。");
+                else foreach (var row in report.Servers)
+                    Console.WriteLine($"{(row.Ok ? "OK" : "FAIL")}\t{row.Id}\t{row.Transport}\t{row.ToolCount}\t{row.Detail}");
+                return report.Servers.All(r => r.Ok) ? 0 : 1;
+            }
             if (command == "doctor")
             {
                 if (clientsSelected.Any(id => !catalog.ContainsKey(id)))
@@ -109,6 +146,7 @@ internal static class Entry
             var skills = Select("--skill", "--no-optional-skills", state.Optional, PortableEngine.Optional(sourceRoot, roleId));
             var request = new DeploymentPlan(root, roleId, clientsSelected, skills) {
                 EnvironmentSource = localSource, AdapterCatalog = catalog,
+                OverrideMcp = opts.Many("--override-mcp"),
                 OptionalTools = Select("--tool", "--no-optional-tools", state.OptionalTools, PortableEngine.OptionalToolUnits(sourceRoot, roleId)),
                 OptionalMcp = Select("--mcp", "--no-optional-mcp", state.OptionalMcp, PortableEngine.OptionalMcpUnits(sourceRoot, roleId))
             };
@@ -121,13 +159,15 @@ internal static class Entry
                     .Select(x => new WireChange(x.Relative, x.Before == null ? "create" : x.After == null ? "remove" : "update",
                         conflicts.Contains(x.Relative))).ToArray(),
                     opts.Has("--details") ? snapshot.Conflicts.ToArray() : null,
-                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray());
+                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray(), snapshot.McpOverrides.ToArray(), snapshot.ToolSetups, snapshot.Inventory);
                 if (json) Write(new { protocolVersion = Protocol, preview, log = lines });
                 else
                 {
                     Console.WriteLine($"计划 ID：{digest}");
                     foreach (var change in preview.Changes)
                         Console.WriteLine($"{(change.Conflict ? "conflict" : change.Action),-8} {change.Path}");
+                    foreach (var step in preview.ToolSetups) Console.WriteLine($"可选工具初始化：{step.Label}（部署后使用 setup-tool）");
+                    foreach (var option in preview.McpOverrides) Console.WriteLine($"MCP 替换选项：{option.Key}");
                     foreach (var issue in preview.Manual) Console.WriteLine($"manual   {issue.Path}: {issue.Reason}");
                     Console.WriteLine("只读预览，没有写入项目。");
                 }
@@ -156,7 +196,7 @@ internal static class Entry
             }
             return result.Partial ? 2 : 0;
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or NotSupportedException or JsonException or System.ComponentModel.Win32Exception)
         {
             if (json) Write(new WireFailure(Protocol, ex.Message));
@@ -170,11 +210,11 @@ internal static class Entry
     private static string Digest(PortableTransaction snapshot, DeploymentPlan request)
     {
         var fingerprint = new {
-            protocolVersion = Protocol, snapshot.Root, request.Role, request.Tools, request.Skills, request.OptionalTools, request.OptionalMcp,
+            protocolVersion = Protocol, snapshot.Root, request.Role, request.Tools, request.Skills, request.OptionalTools, request.OptionalMcp, request.OverrideMcp,
             edits = snapshot.Edits.OrderBy(x => x.Relative, StringComparer.Ordinal).Select(x => new { x.Relative, before = Hash(x.Before), after = Hash(x.After) }),
             watch = snapshot.Watch.OrderBy(x => x.Relative, StringComparer.Ordinal).Select(x => new { x.Relative, before = Hash(x.Before) }),
             conflicts = snapshot.Conflicts.Select(x => x.Relative).Order(StringComparer.Ordinal),
-            snapshot.Manual, snapshot.OnlineMcp, snapshot.Recoveries
+            snapshot.Manual, snapshot.OnlineMcp, snapshot.Recoveries, snapshot.ToolSetups
         };
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fingerprint, Json))).ToLowerInvariant();
     }
@@ -195,10 +235,11 @@ internal static class Entry
                 var isDeploy = command is "plan" or "apply" or "install";
                 bool flag = key is "--json" || (key == "--yes" && command == "install") ||
                     (key == "--details" && command == "plan") ||
+                    (key == "--no-optional-mcp" && command == "mcp-check") ||
                     (isDeploy && key is "--no-optional" or "--no-optional-skills" or "--no-optional-tools" or "--no-optional-mcp");
-                bool repeat = (key == "--client" && command != "list") || (isDeploy && key is "--skill" or "--tool" or "--mcp") ||
-                    (key == "--override" && command == "apply");
-                bool single = key is "--root" or "--source" || (key == "--role" && command != "list") ||
+                bool repeat = (key == "--client" && command is not ("list" or "mcp-check" or "setup-tool")) || (key == "--tool" && command == "setup-tool") || (isDeploy && key is "--skill" or "--tool" or "--mcp") ||
+                    (key == "--override" && command == "apply") || (key == "--override-mcp" && command is ("apply" or "plan")) || (key == "--mcp" && command == "mcp-check");
+                bool single = key == "--root" || (key == "--source" && command != "setup-tool") || (key == "--role" && command is not ("list" or "setup-tool")) || (key == "--setup-id" && command == "setup-tool") ||
                     (key == "--plan-id" && command == "apply");
                 if (!flag && !repeat && !single) throw new ArgumentException($"未知参数：{key}");
                 if (!options._map.TryGetValue(key, out var list)) options._map.Add(key, list = []);

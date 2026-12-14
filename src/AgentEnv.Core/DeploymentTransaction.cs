@@ -65,7 +65,8 @@ internal static partial class PortableEngine
         VerifyApply(plan,approved);
         var consent = new HashSet<string>(approved ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var applicable = ResolveEdits(plan, consent);
-        var overrides = plan.Conflicts.Where(x => consent.Contains(x.Relative)).ToArray();
+        var overrides = plan.Conflicts.Where(x => consent.Contains(x.Relative)).Concat(plan.McpBackups)
+            .DistinctBy(x => x.Relative, StringComparer.OrdinalIgnoreCase).ToArray();
         // These local work directories are never projected from another user's checkout.
         Directory.CreateDirectory(Safe(plan.Root,"agentenv/specs"));
         Directory.CreateDirectory(Safe(plan.Root,"agentenv/tools"));

@@ -7,6 +7,6 @@ namespace AgentEnv;
 internal sealed record WireChange(string Path, string Action, bool Conflict);
 internal sealed record WirePreview(
     string Root, string PlanId, WireChange[] Changes, FileEdit[]? ConflictDetails,
-    OnlineRegistration[] OnlineMcp, ManualIssue[] Manual, string[] Recoveries);
+    OnlineRegistration[] OnlineMcp, ManualIssue[] Manual, string[] Recoveries, McpOverride[] McpOverrides, ToolSetupPlan[] ToolSetups, InventoryItem[]? Inventory = null);
 internal sealed record WireApply(string PlanId, bool Partial, string[] Kept, ManualIssue[] Manual, string[] Log);
 internal sealed record WireFailure(int ProtocolVersion, string Error);
