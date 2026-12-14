@@ -54,6 +54,19 @@ internal static class CliBridge
         return Read<ToolSetupResult>(doc, "outcome");
     }
 
+    internal static async Task<ToolProbePlan> DescribeToolProbesAsync(DeploymentPlan plan, string tool)
+    {
+        using var doc = await InvokeAsync("check-tool", new() { "--root", plan.Root, "--role", plan.Role, "--tool", tool }).ConfigureAwait(false);
+        return Read<ToolProbePlan>(doc, "probes");
+    }
+
+    internal static async Task<ToolProbeResult[]> RunToolProbesAsync(DeploymentPlan plan, ToolProbePlan probe)
+    {
+        using var doc = await InvokeAsync("check-tool", new() { "--root", plan.Root, "--role", plan.Role,
+            "--tool", probe.Tool, "--probe-id", probe.ProbeId }).ConfigureAwait(false);
+        return Read<ToolProbeResult[]>(doc, "results");
+    }
+
     internal static PortableTransaction ToUiTransaction(WirePreview preview)
     {
         var conflicts = preview.ConflictDetails ?? Array.Empty<FileEdit>();

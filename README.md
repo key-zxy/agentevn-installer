@@ -117,3 +117,37 @@ CLI 在部署后先用 agentenv setup-tool --tool ID 预览，再带预览返回
 - install-if-missing / install：仅用于有 setup 的 Tool，说明勾选初始化后按需安装或安装。
 
 dependencies 只展示，不探测机器、不解释安装命令，也不决定脚本权限。setup.description 可用一行话说明初始化会做什么，在能力卡片和最终确认页展示。已有 setup 的执行规则不变；远端环境可展示说明，但不能注册或执行初始化脚本。
+
+## 自定义依赖检测（本地工具探针）
+
+保留原有依赖字段。需要项目自己的检查时，在工具的 tool.json 中加 probe，把脚本放在该工具目录的 checks/ 下：
+
+~~~json
+{
+  "dependencies": [
+    {
+      "name": "示例组件",
+      "version": ">=1.2.0",
+      "action": "require",
+      "probe": {
+        "runner": "python",
+        "entry": "checks/example.py",
+        "timeoutMs": 5000
+      }
+    }
+  ]
+}
+~~~
+
+- 支持 runner 为 python（.py）或 node（.cjs），从本机 PATH 等常规位置查找已安装的解释器，不会为探针安装运行环境。默认超时 5 秒，可配置 250–8000 毫秒。
+- 探针入口以标准输入运行，工作目录是项目根，环境变量 AGENTENV_PROJECT_ROOT 和 AGENTENV_PROBE_PATH 分别提供项目根和原始脚本路径。不要用 __file__ 或 __dirname 定位脚本所在目录。
+- 标准输出只写一个 UTF-8 JSON 对象。例如 {"status":"installed","version":"1.2.0"}、{"status":"missing"} 或 {"status":"unknown","detail":"未找到可读的版本记录"}。detail 可省略；只有 installed 可带 version。异常退出、超时、输出超限和协议错误均显示「无法检测」，不会当作「未安装」。
+- 部署器计算 satisfies：普通版本按精确匹配，>= 使用数字版本比较；无法比较时返回 null。探针只提供诊断结果，不会自行安装、跳过或改变部署计划。部署初始化仍走 setup。
+- 普通计划不执行脚本；本地环境可在确认页点「运行自定义检测」，确认路径后执行。外部环境（包括共享网盘）不执行。脚本以当前账号运行，并不隔离；只批准信任且遵守只读约定的脚本。
+
+CLI 先查看，再用返回的 probeId 确认。修改工具清单或脚本后必须重新确认：
+
+~~~powershell
+agentenv check-tool --role dev --tool example --json
+agentenv check-tool --role dev --tool example --probe-id <probeId> --json
+~~~

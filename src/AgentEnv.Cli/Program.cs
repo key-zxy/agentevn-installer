@@ -26,6 +26,8 @@ internal static class Entry
                     agentenv install --yes --role ID --client ID [--skill ID] [--root PATH] [--source PATH] [--json]
                     agentenv doctor [--role ID] [--client ID] [--root PATH] [--source PATH] [--json]
                     agentenv setup-tool --tool ID [--setup-id SHA256] [--root PATH] [--json]
+                    agentenv check-tool --role ID --tool ID [--probe-id SHA256] [--root PATH] [--json]
+                    check-tool describes probes first; --probe-id runs trusted local project code.
                     agentenv mcp-check [--role ID] [--mcp ID] [--root PATH] [--source PATH] [--json]
                     mcp-check explicitly starts local MCP commands or connects to remote MCP endpoints.
                     Repeat --client, --skill, --tool, --mcp, --override or --override-mcp CLIENT/ID to select multiple entries.
@@ -44,7 +46,7 @@ internal static class Entry
                 return 0;
             }
             var command = argv[0] == "preview" ? "plan" : argv[0];
-            if (command is not ("list" or "plan" or "apply" or "install" or "doctor" or "mcp-check" or "setup-tool"))
+            if (command is not ("list" or "plan" or "apply" or "install" or "doctor" or "mcp-check" or "setup-tool" or "check-tool"))
                 throw new ArgumentException("未知命令；运行 agentenv --help 查看用法。");
             var opts = Options.Parse(argv.Skip(1), command);
             var requestedBase = opts.Single("--root");
@@ -55,6 +57,31 @@ internal static class Entry
             if (!Directory.Exists(root) || SharedEnvironment.IsNetworkPath(root))
                 throw new ArgumentException("部署目标必须是已存在的本地项目目录。");
             _ = PortableEngine.Safe(root, PortableEngine.StatePath);
+            if (command == "check-tool")
+            {
+                var role = opts.Single("--role") ?? throw new ArgumentException("check-tool 需要 --role ID。");
+                var tool = opts.Single("--tool") ?? throw new ArgumentException("check-tool 需要 --tool ID。");
+                if (opts.Single("--probe-id") is { } approved)
+                {
+                    var results = PortableEngine.RunToolProbesAsync(root, role, tool, approved).GetAwaiter().GetResult();
+                    if (json) Write(new { protocolVersion = Protocol, results });
+                    else foreach (var row in results)
+                        Console.WriteLine($"{row.Name}\t{row.Status}\t{row.Version ?? "-"}\t{row.Detail ?? ""}");
+                }
+                else
+                {
+                    var probes = PortableEngine.DescribeToolProbes(root, role, tool);
+                    if (json) Write(new { protocolVersion = Protocol, probes });
+                    else
+                    {
+                        foreach (var entry in probes.Entries)
+                            Console.WriteLine($"{entry.Name}\t{entry.Runner}\t{entry.Path}");
+                        if (probes.Entries.Length == 0) Console.WriteLine("没有自定义探针。");
+                        else Console.WriteLine($"仅信任这些本地脚本时，传入 --probe-id {probes.ProbeId} 运行。");
+                    }
+                }
+                return 0;
+            }
             var source = opts.Single("--source") is { } p ? Path.GetFullPath(p) : null;
             using var shared = source != null && SharedEnvironment.IsNetworkPath(source) ? SharedEnvironment.Read(source) : null;
             var localSource = shared?.Snapshot ?? source;
@@ -237,10 +264,10 @@ internal static class Entry
                     (key == "--details" && command == "plan") ||
                     (key == "--no-optional-mcp" && command == "mcp-check") ||
                     (isDeploy && key is "--no-optional" or "--no-optional-skills" or "--no-optional-tools" or "--no-optional-mcp");
-                bool repeat = (key == "--client" && command is not ("list" or "mcp-check" or "setup-tool")) || (key == "--tool" && command == "setup-tool") || (isDeploy && key is "--skill" or "--tool" or "--mcp") ||
+                bool repeat = (key == "--client" && command is not ("list" or "mcp-check" or "setup-tool" or "check-tool")) || (key == "--tool" && command == "setup-tool") || (isDeploy && key is "--skill" or "--tool" or "--mcp") ||
                     (key == "--override" && command == "apply") || (key == "--override-mcp" && command is ("apply" or "plan")) || (key == "--mcp" && command == "mcp-check");
-                bool single = key == "--root" || (key == "--source" && command != "setup-tool") || (key == "--role" && command is not ("list" or "setup-tool")) || (key == "--setup-id" && command == "setup-tool") ||
-                    (key == "--plan-id" && command == "apply");
+                bool single = key == "--root" || (key == "--source" && command is not ("setup-tool" or "check-tool")) || (key == "--role" && command is not ("list" or "setup-tool")) || (key == "--setup-id" && command == "setup-tool") ||
+                    (key == "--plan-id" && command == "apply") || (command == "check-tool" && key is "--tool" or "--probe-id");
                 if (!flag && !repeat && !single) throw new ArgumentException($"未知参数：{key}");
                 if (!options._map.TryGetValue(key, out var list)) options._map.Add(key, list = []);
                 else if (!repeat) throw new ArgumentException($"参数重复：{key}");

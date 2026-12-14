@@ -1,0 +1,12 @@
+{
+  "title": "自定义检测示例",
+  "description": "只检测项目根目录是否有 .agentenv-probe-demo 示例标记，不安装或修改任何文件。",
+  "dependencies": [
+    {
+      "name": "示例组件",
+      "version": ">=1.2.0",
+      "action": "require",
+      "probe": {"runner": "python", "entry": "checks/example.py", "timeoutMs": 5000}
+    }
+  ]
+}

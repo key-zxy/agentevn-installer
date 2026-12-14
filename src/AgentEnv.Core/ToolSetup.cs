@@ -36,14 +36,14 @@ internal static partial class PortableEngine
         if (JsonNode.Parse(Text(metadata)) is not JsonObject tool) throw new InvalidDataException($"无效的 Tool 清单：{id}。");
         if (!tool.ContainsKey("setup"))
         {
-            _ = CapabilityDependency.Read(tool, id);
+            _ = CapabilityDependency.Read(tool, id, allowProbe: true);
             return null;
         }
         if (tool["setup"] is not JsonObject setup ||
             setup.Any(k => k.Key is not ("kind" or "script" or "arguments" or "writes" or "label" or "followUp" or "description")) ||
             (string?)setup["kind"] != "powershell")
             throw new InvalidDataException($"Tool {id} 的 setup 需要明确声明 powershell 类型。");
-        _ = CapabilityDependency.Read(tool, id, hasSetup: true);
+        _ = CapabilityDependency.Read(tool, id, hasSetup: true, allowProbe: true);
         var path = (string?)setup["script"] ?? "";
         bool Relative(string value) => value.Length is > 0 and < 260 &&
             value.Split('/').All(s => s.Length > 0 && s is not ("." or "..") &&

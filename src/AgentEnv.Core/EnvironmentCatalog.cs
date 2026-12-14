@@ -215,7 +215,7 @@ internal static partial class PortableEngine
         var setup = info["setup"] as JsonObject;
         var hasSetup = setup?["kind"]?.ToString() == "powershell";
         return new(CapabilityKind.Tool, string.IsNullOrWhiteSpace(title) ? id : title, description, id, badge,
-            CapabilityDependency.Read(info, id, hasSetup),
+            CapabilityDependency.Read(info, id, hasSetup, allowProbe: true),
             hasSetup ? CapabilityDependency.Field(setup!, "description", id, 480) : null);
     }
 

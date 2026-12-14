@@ -601,6 +601,8 @@ public partial class MainWindow : Window
                 var identity = item.Title == item.Id ? item.Action : $"{item.Id} · {item.Action}";
                 row.Children.Add(new TextBlock { Text = identity, Style = (Style)FindResource("Secondary"),
                     FontSize = 11, Margin = new Thickness(0, 2, 0, 0) });
+                  if (kind == CapabilityKind.Tool && item.Dependencies.Any(d => d.Probe != null))
+                      AddProbeControl(row, item.Id);
                 var setup = kind == CapabilityKind.Tool
                     ? plan.ToolSetups.FirstOrDefault(x => x.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase)) : null;
                 var install = setup == null ? [] : item.Dependencies
@@ -632,6 +634,52 @@ public partial class MainWindow : Window
             }
         }
         RefreshInventorySetupStatus();
+    }
+
+    private void AddProbeControl(StackPanel row, string tool)
+    {
+        var output = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+            Style = (Style)FindResource("Secondary") };
+        var plan = _plan;
+        if (plan == null || plan.EnvironmentSource != null)
+        {
+            output.Text = "包含自定义检测；外部环境不会执行脚本。";
+            row.Children.Add(output);
+            return;
+        }
+        var button = new Button { Content = "运行自定义检测", HorizontalAlignment = HorizontalAlignment.Left,
+            Style = (Style)FindResource("CompactButton"), Margin = new Thickness(0, 5, 0, 0) };
+        output.Text = "尚未运行自定义检测。";
+        row.Children.Add(button);
+        row.Children.Add(output);
+        button.Click += async (_, _) =>
+        {
+            if (_wizard.IsBusy || !ReferenceEquals(plan, _plan)) return;
+            _wizard.IsBusy = true;
+            button.IsEnabled = false;
+            Render();
+            try
+            {
+                var probe = await CliBridge.DescribeToolProbesAsync(plan, tool);
+                if (probe.Entries.Length == 0) { output.Text = "该工具当前没有自定义探针。"; return; }
+                var paths = string.Join("\n", probe.Entries.Select(p => p.Path).Distinct());
+                if (MessageBox.Show(this, "以下脚本会以当前账号运行，没有沙箱隔离。只运行你信任的本地代码。\n\n" +
+                    paths, "运行自定义检测", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
+                output.Text = "正在检测……";
+                var results = await CliBridge.RunToolProbesAsync(plan, probe);
+                output.Text = string.Join("\n", results.Select(result => $"{result.Name}：{(result.Status switch
+                {
+                    "installed" when result.Satisfies == false => "已安装，但不满足版本要求",
+                    "installed" when result.Satisfies == null => "已安装，但无法确认版本要求",
+                    "installed" => "已安装",
+                    "missing" => "未安装",
+                    _ => "无法检测"
+                })}{(result.Version is { } v ? " · " + v : "")}{(result.Detail is { } d ? " · " + d : "")}"));
+            }
+            catch (Exception ex) { output.Text = "无法检测：" + ex.Message; }
+            finally { _wizard.IsBusy = false; button.IsEnabled = true; Render(); }
+        };
     }
 
     private void RefreshInventorySetupStatus()

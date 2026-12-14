@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace AgentEnv;
 
-internal sealed record CapabilityDependency(string Name, string? Version, string Action, string? Detail)
+internal sealed record CapabilityDependency(string Name, string? Version, string Action, string? Detail, ProbeDeclaration? Probe = null)
 {
     public string Identity => Version is null ? Name : $"{Name} {Version}";
     public string BadgeLabel => Action switch
@@ -24,22 +24,28 @@ internal sealed record CapabilityDependency(string Name, string? Version, string
         _ => "仅要求，不自动安装"
     }) + " · " + Name + (Version is null ? "" : " " + Version) + (Detail is null ? "" : "（" + Detail + "）");
 
-    internal static CapabilityDependency[] Read(JsonObject manifest, string id, bool hasSetup = false)
+    internal static CapabilityDependency[] Read(JsonObject manifest, string id, bool hasSetup = false, bool allowProbe = false)
     {
         if (!manifest.ContainsKey("dependencies")) return [];
         if (manifest["dependencies"] is not JsonArray list || list.Count > 20)
             throw new InvalidDataException($"{id} 的 dependencies 必须是最多 20 项的数组。");
         return list.Select(node =>
         {
-            if (node is not JsonObject entry || entry.Any(x => x.Key is not ("name" or "version" or "action" or "detail")))
-                throw new InvalidDataException($"{id} 的依赖只支持 name、version、action、detail。");
+            if (node is not JsonObject entry || entry.Any(x => x.Key is not ("name" or "version" or "action" or "detail" or "probe")))
+                throw new InvalidDataException($"{id} 的依赖包含未知字段。");
             var name = Field(entry, "name", id, 100) ?? throw new InvalidDataException($"{id} 的依赖缺少 name。");
             var action = Field(entry, "action", id, 32);
             if (action is not ("install-if-missing" or "install" or "manual" or "require"))
                 throw new InvalidDataException($"{id} 的依赖 action 无效。");
             if (!hasSetup && (action is "install-if-missing" or "install"))
                 throw new InvalidDataException($"{id} 的依赖标为安装，但没有可执行的工具初始化。");
-            return new CapabilityDependency(name, Field(entry, "version", id, 80), action, Field(entry, "detail", id, 240));
+            ProbeDeclaration? probe = null;
+            if (entry.ContainsKey("probe"))
+            {
+                if (!allowProbe) throw new InvalidDataException($"{id} 的自定义探针只能声明在 tool.json。");
+                probe = ProbeDeclaration.Read(entry["probe"], id);
+            }
+            return new CapabilityDependency(name, Field(entry, "version", id, 80), action, Field(entry, "detail", id, 240), probe);
         }).ToArray();
     }
 
