@@ -11,7 +11,9 @@ using System.Threading.Tasks;
 namespace AgentEnv;
 
 internal sealed record ToolSetupPlan(string Id, string Label, string Script, string[] Arguments,
-    string[] Writes, string SetupId, string? FollowUp, string? Description = null);
+    string[] Writes, string SetupId, string? FollowUp, string? Description = null, string Kind = "powershell",
+    PythonRuntimePlan? PythonRuntime = null, string[]? RequiresFiles = null, string? Registry = null, string? VerifyScript = null);
+internal sealed record PythonRuntimePlan(string Version, string Url, string Sha256);
 internal sealed record ToolSetupResult(string Id, bool Ok, string Message, string? FollowUp);
 
 internal static partial class PortableEngine
@@ -40,28 +42,64 @@ internal static partial class PortableEngine
             return null;
         }
         if (tool["setup"] is not JsonObject setup ||
-            setup.Any(k => k.Key is not ("kind" or "script" or "arguments" or "writes" or "label" or "followUp" or "description")) ||
-            (string?)setup["kind"] != "powershell")
-            throw new InvalidDataException($"Tool {id} 的 setup 需要明确声明 powershell 类型。");
-        _ = CapabilityDependency.Read(tool, id, hasSetup: true, allowProbe: true);
+            setup.Any(k => k.Key is not ("kind" or "script" or "arguments" or "writes" or "label" or "followUp" or "description" or "runtime" or "requiresFiles" or "registry" or "verifyScript")) ||
+            (string?)setup["kind"] is not ("powershell" or "python" or "npm"))
+            throw new InvalidDataException($"Tool {id} 的 setup 需要声明 powershell、python 或 npm 类型。");
+        var kind = (string)setup["kind"]!;
+        var dependencies = CapabilityDependency.Read(tool, id, hasSetup: true, allowProbe: true);
         var path = (string?)setup["script"] ?? "";
         bool Relative(string value) => value.Length is > 0 and < 260 &&
             value.Split('/').All(s => s.Length > 0 && s is not ("." or "..") &&
                 s.All(c => !char.IsControl(c) && c is not ('\\' or ':' or '*' or '?' or '<' or '>' or '|' or '"')) &&
                 !s.EndsWith('.') && !s.EndsWith(' '));
         var script = $"agentenv/tools/{id}/{path}";
-        if (!Relative(path) || !path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) || !files.ContainsKey(script))
-            throw new InvalidDataException($"Tool {id} 的初始化脚本必须是随包部署的 .ps1 文件。");
+        var extension = kind switch { "python" => ".py", "npm" => "package-lock.json", _ => ".ps1" };
+        if (!Relative(path) || !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) || (kind == "npm" && path.Split('/').Last() != extension) || !files.ContainsKey(script))
+            throw new InvalidDataException($"Tool {id} 的初始化脚本必须是随包部署的 {extension} 文件。");
+        PythonRuntimePlan? python = null;
+        if (setup.ContainsKey("runtime"))
+        {
+            if (kind != "python" || setup["runtime"] is not JsonObject runtime ||
+                runtime.Any(k => k.Key is not ("version" or "url" or "sha256")) ||
+                (string?)runtime["version"] is not { } version ||
+                !Version.TryParse(version, out var v) || v.Major != 3 || v.Minor < 10 || v.Build < 0 || v.Revision != -1 ||
+                (string?)runtime["url"] is not { } url ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.UserInfo.Length != 0 ||
+                uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+                !uri.AbsolutePath.EndsWith($"/python-{version}-amd64.exe", StringComparison.Ordinal) ||
+                (string?)runtime["sha256"] is not { } sha || sha.Length != 64 || !sha.All(Uri.IsHexDigit))
+                throw new InvalidDataException($"Tool {id} 的 Python 安装包必须指定版本、HTTPS 地址和 SHA-256。");
+            python = new(version, url, sha);
+        }
         string[] Values(string key) => setup[key] is JsonArray array && array.Count <= 20
             ? array.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) && s.Length <= 300 && !s.Any(char.IsControl)
                 ? s : throw new InvalidDataException($"Tool {id} 的 {key} 参数无效。")).ToArray()
             : throw new InvalidDataException($"Tool {id} 必须声明 {key} 数组。");
         var args = Values("arguments");
         var writes = Values("writes");
+        var requires = setup.ContainsKey("requiresFiles") ? Values("requiresFiles") : Array.Empty<string>();
+        if (requires.Any(x => !Relative(x))) throw new InvalidDataException($"Tool {id} 的 requiresFiles 必须是项目相对路径。");
         if (writes.Length == 0 || writes.Any(s => !Relative(s)))
             throw new InvalidDataException($"Tool {id} 必须声明预计写入的项目相对路径。");
+        var registry = CapabilityDependency.Field(setup, "registry", id, 240);
+        var verify = CapabilityDependency.Field(setup, "verifyScript", id, 240);
+        if (kind == "npm")
+        {
+            var packageDir = script[..script.LastIndexOf('/')];
+            if (args.Length != 0 || writes.Length != 1 || writes[0] != packageDir + "/node_modules" ||
+                !files.ContainsKey(packageDir + "/package.json") ||
+                dependencies.Count(d => d.Detector == "npm-lock" && d.InstalledVersionFile == script) != 1 ||
+                registry == null || !Uri.TryCreate(registry, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+                verify == null || !Relative(verify) || !verify.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+                !files.ContainsKey(packageDir + "/" + verify))
+                throw new InvalidDataException($"Tool {id} 的 npm 初始化必须声明锁文件、HTTPS 镜像、随包验收入口和唯一的 node_modules 写入目标。");
+            verify = packageDir + "/" + verify;
+        }
+        else if (registry != null || verify != null)
+            throw new InvalidDataException($"Tool {id} 仅 npm 初始化支持 registry 与 verifyScript。");
         var digest = Digest(JsonSerializer.SerializeToUtf8Bytes(files.OrderBy(x => x.Key, StringComparer.Ordinal), Json));
-        return new(id, (string?)setup["label"] ?? id, script, args, writes, digest, (string?)setup["followUp"], CapabilityDependency.Field(setup, "description", id, 480));
+        return new(id, (string?)setup["label"] ?? id, script, args, writes, digest, (string?)setup["followUp"], CapabilityDependency.Field(setup, "description", id, 480), kind, python, requires, registry, verify);
     }
 
     private static bool RegexToolId(string id) => System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-z0-9][a-z0-9_-]{0,63}$");
@@ -73,8 +111,17 @@ internal static partial class PortableEngine
         var prefix = $"agentenv/tools/{id}/";
         if (state.SetupTools == null || !state.SetupTools.TryGetValue(id, out var approved))
             throw new InvalidDataException("没有本地环境已部署的初始化记录。请先从可信本地环境部署；外部来源不会注册脚本。");
-        var files = state.Files.Where(k => k.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+        // New receipts bind initialization to the current tool payload, not older local files
+        // kept for manual recovery. Old receipts retain their original validation behavior.
+        var names = state.SetupFiles != null && state.SetupFiles.TryGetValue(id, out var recorded)
+            ? recorded : state.Files.Keys.Where(path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in names)
+        {
+            if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !state.Files.TryGetValue(path, out var hash) ||
+                !files.TryAdd(path, hash))
+                throw new InvalidDataException($"Tool {id} 的初始化文件记录已变更，请重新部署。");
+        }
         foreach (var (path, hash) in files)
             if (Read(root, path) is not { } bytes || Digest(bytes) != hash)
                 throw new InvalidDataException($"工具内容被保留、缺失或已变更：{path}。请检查后重新部署。");
@@ -92,7 +139,15 @@ internal static partial class PortableEngine
         var setup = GetToolSetup(root, id);
         if (!string.Equals(setupId, setup.SetupId, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("初始化计划已失效，请重新查看。");
+        foreach (var path in setup.RequiresFiles ?? [])
+            if (!File.Exists(Safe(root, path))) return new(id, false, $"初始化缺少项目文件：{path}。", null);
         var script = Safe(root, setup.Script);
+        var metadata = JsonNode.Parse(File.ReadAllText(Safe(root, $"agentenv/tools/{id}/tool.json")))!.AsObject();
+        var lockEvidence = CapabilityDependency.Read(metadata, id, hasSetup: true, allowProbe: true).Where(d => d.Detector == "npm-lock").ToArray();
+        if (setup.Kind == "npm")
+            return await NpmToolSetup.RunAsync(root, script, setup, lockEvidence.Single()).ConfigureAwait(false);
+        if (setup.Kind == "python")
+            return await PythonToolSetup.RunAsync(root, script, setup).ConfigureAwait(false);
         var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
             "WindowsPowerShell", "v1.0", "powershell.exe");
         if (!OperatingSystem.IsWindows() || !File.Exists(executable))
@@ -108,14 +163,16 @@ internal static partial class PortableEngine
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
         // Run only trusted scripts, and surface bounded diagnostics without mixing them into the JSON protocol.
-        var stderr = TailAsync(process.StandardError, timeout.Token);
+        var stderr = ReadSetupErrorAsync(process.StandardError, timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             await stdout.ConfigureAwait(false);
             var detail = await stderr.ConfigureAwait(false);
-            return process.ExitCode == 0 ? new(id, true, "初始化完成。", setup.FollowUp)
-                : new(id, false, $"初始化退出码 {process.ExitCode}。{detail}", null);
+            if (process.ExitCode != 0) return new(id, false, $"初始化退出码 {process.ExitCode}。{detail}", null);
+            if (lockEvidence.Any(d => DependencyVersions.Read(root, d) is null))
+                return new(id, false, "初始化进程已退出，但项目的 npm 依赖未通过锁文件检查。", null);
+            return new(id, true, "初始化完成。", setup.FollowUp);
         }
         catch (OperationCanceledException)
         {
@@ -126,7 +183,7 @@ internal static partial class PortableEngine
         }
     }
 
-    private static async Task<string> TailAsync(StreamReader reader, CancellationToken token)
+    internal static async Task<string> ReadSetupErrorAsync(StreamReader reader, CancellationToken token)
     {
         var buffer = new char[512];
         var tail = new System.Text.StringBuilder();

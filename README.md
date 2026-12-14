@@ -88,7 +88,7 @@ agentenv doctor --root . --source .
 - 自动化可用 `install --yes` 一次完成预览与执行，仍保留冲突；团队初次部署建议先用上面的两步。退出码：`0` 成功，`1` 失败，`2` 部分部署。
 - 共享环境包可用 `--source` 指向可信本地目录或已登录的 SMB 共享；`--root` 始终是写入目标。GUI 可在「环境来源」读取共享路径。安装器不写回环境源，也不保存共享登录凭据。
 
-> AgentEnv 配置已有客户端，不替你安装 AI 客户端、不运行 Tool，也不会自动启动或连接 MCP。客户端名称和图标仅用于识别各自产品，归各自权利人所有。
+> AgentEnv 配置已有客户端，不替你安装 AI 客户端，也不会在部署时启动或连接 MCP。Tool 的入口不会自动运行；可信本地包声明的初始化是单独的步骤。客户端名称和图标仅用于识别各自产品，归各自权利人所有。
 
 
 ### 验证 MCP
@@ -105,7 +105,13 @@ CLI 默认使用本地安装记录中的岗位与可选 MCP；也可以指定 `-
 
 ### 工具初始化
 
-有自定义初始化步骤的本地 Tool 可在 tool.json 增加 setup 对象：kind 为 powershell，script 为包内 .ps1 相对路径，arguments 与 writes 分别声明参数及预期写入范围，可选 label 和 followUp。确认页默认不勾选。安装器不绕过系统脚本策略；只勾选可信脚本，writes 是影响提示而非沙箱。使用外部环境源时不注册脚本。
+可信本地 Tool 可在 tool.json 声明 setup：arguments 和 writes 分别描述参数与预计写入范围，可用 description 描述初始化行为。GUI 在确认页先列出本次待安装的依赖，点开始部署后才执行相应初始化，不需要额外勾选。初始化失败可以单独重试。使用外部环境源时不注册、不执行初始化。
+
+- powershell：script 指包内 .ps1；遵守 Windows 脚本执行策略。
+- python：script 指包内 .py；需要 Python 3.10+ 和 pip。配置 runtime 时才支持下载指定 Python 安装包，需提供 version、HTTPS url 和 sha256。
+- npm：script 指包内 package-lock.json，需一起提供 package.json、npm-lock 检测字段、HTTPS registry 和 verifyScript；需要本机已有符合要求的 Node.js 和 npm。
+
+writes 是影响说明，不是权限隔离。只对信任的本地环境执行部署和初始化。
 CLI 在部署后先用 agentenv setup-tool --tool ID 预览，再带预览返回的 --setup-id 执行。初始化失败不回滚已完成的环境部署。
 
 ### 能力依赖与初始化说明
@@ -114,9 +120,9 @@ CLI 在部署后先用 agentenv setup-tool --tool ID 预览，再带预览返回
 
 - require：仅要求，不自动安装。
 - manual：需要手动准备。
-- install-if-missing / install：仅用于有 setup 的 Tool，说明勾选初始化后按需安装或安装。
+- install-if-missing / install：仅用于声明 setup 的 Tool，分别表示按需安装或执行初始化安装。
 
-dependencies 只展示，不探测机器、不解释安装命令，也不决定脚本权限。setup.description 可用一行话说明初始化会做什么，在能力卡片和最终确认页展示。已有 setup 的执行规则不变；远端环境可展示说明，但不能注册或执行初始化脚本。
+未声明 detector 时只展示要求。内置 detector 可读取本机版本：node、npm 和 python 检查本机安装信息；json、npm-lock 和 python-metadata 则按所声明的版本文件或项目安装记录检查。预检不会执行包内脚本。能力页用卡片右侧箭头展开，显示「当前 → 目标」与安装状态；第 6 页只列实际计划改动和待安装项。setup.description 用于说明初始化会做什么。
 
 ## 自定义依赖检测（本地工具探针）
 

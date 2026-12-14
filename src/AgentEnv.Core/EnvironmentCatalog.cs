@@ -213,7 +213,7 @@ internal static partial class PortableEngine
         var badge = string.IsNullOrWhiteSpace(entry) ? "查看说明" :
             File.Exists(Safe(root, prefix + entry)) ? "项目自带" : "入口未找到";
         var setup = info["setup"] as JsonObject;
-        var hasSetup = setup?["kind"]?.ToString() == "powershell";
+        var hasSetup = setup?["kind"]?.ToString() is "powershell" or "python" or "npm";
         return new(CapabilityKind.Tool, string.IsNullOrWhiteSpace(title) ? id : title, description, id, badge,
             CapabilityDependency.Read(info, id, hasSetup, allowProbe: true),
             hasSetup ? CapabilityDependency.Field(setup!, "description", id, 480) : null);

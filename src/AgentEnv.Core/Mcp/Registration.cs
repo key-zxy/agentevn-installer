@@ -67,11 +67,13 @@ internal static partial class PortableEngine
                         throw new InvalidDataException("客户端的托管 MCP 块已修改且无法安全按条拆分，整块保留。");
 
                     var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var id in baseline.Keys.Concat(actual.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+                    // Absence is not a competing edit: selected entries can be redeployed,
+                    // but existing local definitions (including outside the block) still win.
+                    foreach (var id in actual.Keys)
                         if (baseline.GetValueOrDefault(id) != actual.GetValueOrDefault(id))
                         {
                             keep.Add(id);
-                            localIssues.Add(new(path, id, "此 MCP 被本机修改、新增或移除，已保留本机处理；其余条目仍可部署。", checkAgain));
+                            localIssues.Add(new(path, id, "此 MCP 有本机修改或新增内容，已保留本机配置；其余条目仍可部署。", checkAgain));
                         }
 
                     var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -233,7 +235,7 @@ internal static partial class PortableEngine
     private static bool TrySplitManagedMcpTables(string input, string table, out Dictionary<string, string> entries)
     {
         entries = new(StringComparer.OrdinalIgnoreCase);
-        var text = Normalize(input);
+        var text = Regex.Replace(Normalize(input), @"\A(?:[ \t]*\n)+", "");
         if (text.Length == 0) return true;
         if (text.Contains(new string('"', 3), StringComparison.Ordinal) || text.Contains(new string((char)39, 3), StringComparison.Ordinal))
             return false;

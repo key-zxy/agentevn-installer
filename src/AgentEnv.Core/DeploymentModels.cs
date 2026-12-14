@@ -56,6 +56,7 @@ internal sealed record PortableTransaction(string Root, IReadOnlyList<FileEdit> 
 internal sealed class InstallState
 {
     public Dictionary<string, string> SetupTools { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string[]> SetupFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string Role { get; set; } = "";
     public string Version { get; set; } = "";
     public string CommonVersion { get; set; } = "";

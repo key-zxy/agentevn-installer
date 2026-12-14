@@ -40,18 +40,21 @@ internal static partial class PortableEngine
             appendix + "\n" + (suffix.Length == 0 ? "" : "\n" + suffix));
     }
 
-    private static void CopyTree(string root, string from, string into, Dictionary<string, byte[]> target, bool toolPayload = false)
+    private static void CopyTree(string root, string from, string into, Dictionary<string, byte[]> target, bool toolPayload = false,
+        string toolRelative = "", HashSet<string>? payloadDirectories = null)
     {
         foreach (var item in Directory.EnumerateFileSystemEntries(Safe(root, Rel(root, from))))
         {
             var relative = Rel(root, item);
             var name = Path.GetFileName(item);
             if (name is ".svn" or ".git" or "__pycache__") continue;
+            var toolPath = toolRelative + name;
             if (toolPayload && (name.ToLowerInvariant() is "runtime" or "node_modules" or ".venv" or ".env" or
-                ".npmrc" or ".credentials" or ".deployment-state" or "bin" or "obj" or "dist")) continue;
+                ".npmrc" or ".credentials" or ".deployment-state" or "obj" ||
+                name.ToLowerInvariant() is ("bin" or "dist") && !(payloadDirectories?.Contains(toolPath) == true && Directory.Exists(item)))) continue;
             var path = Safe(root, relative);
             var dest = $"{into}/{Path.GetFileName(path)}";
-            if (Directory.Exists(path)) CopyTree(root, path, dest, target,toolPayload);
+            if (Directory.Exists(path)) CopyTree(root, path, dest, target, toolPayload, toolPath + "/", payloadDirectories);
             else if (!target.TryAdd(dest, File.ReadAllBytes(path))) throw new InvalidDataException($"生成路径冲突：{dest}");
         }
     }
@@ -93,7 +96,25 @@ internal static partial class PortableEngine
             tools.Add(id, folder);
         }
         foreach (var tool in tools.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
-            CopyTree(source, tool.Value, $"agentenv/tools/{tool.Key}", generated, toolPayload: true);
+        {
+            var metadata = JsonNode.Parse(File.ReadAllText(Safe(source, Rel(source, Path.Combine(tool.Value, "tool.json")))));
+            var included = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (metadata is JsonObject obj && obj.ContainsKey("payloadDirectories"))
+            {
+                if (obj["payloadDirectories"] is not JsonArray paths || paths.Count > 20)
+                    throw new InvalidDataException($"{tool.Key} 的 payloadDirectories 必须是最多 20 项的数组。");
+                foreach (var value in paths)
+                {
+                    if (value is not JsonValue item || !item.TryGetValue<string>(out var rel) ||
+                        rel.Length > 240 || !rel.Split('/').Last().Equals("bin", StringComparison.OrdinalIgnoreCase) &&
+                            !rel.Split('/').Last().Equals("dist", StringComparison.OrdinalIgnoreCase) ||
+                        !Directory.Exists(Safe(source, Rel(source, tool.Value) + "/" + rel)) || !included.Add(rel))
+                        throw new InvalidDataException($"{tool.Key} 的 payloadDirectories 只接受工具内实际存在的 bin/dist 相对目录。");
+                    _ = Safe(tool.Value, rel);
+                }
+            }
+            CopyTree(source, tool.Value, $"agentenv/tools/{tool.Key}", generated, toolPayload: true, payloadDirectories: included);
+        }
         var setups = plan.EnvironmentSource == null ? DescribeToolSetups(generated, tools.Keys) : Array.Empty<ToolSetupPlan>();
         var config = sharedTemplate;
         var contextPath = PromptPath(source, roles[1], "context.txt");
@@ -150,10 +171,14 @@ internal static partial class PortableEngine
             }
         }
         bool PreserveExistingConfig(string path) => path == "agentenv/config.yaml";
+        var clientSkillRoots = effective.Select(id => catalog[id].Skills.TrimEnd('/') + "/")
+            .Where(prefix => prefix.Length > 1).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        bool PreserveUnselectedClientSkill(string path) => previous.Role == plan.Role &&
+            clientSkillRoots.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         foreach (var old in previous.Files.Where(x => !generated.ContainsKey(x.Key)))
         {
             // Disabled optional skills remain until a role switch; never remove hand edits.
-            if (PreserveExistingConfig(old.Key) || (old.Key.Contains("/skills/", StringComparison.OrdinalIgnoreCase) && previous.Role == plan.Role)) continue;
+            if (PreserveExistingConfig(old.Key) || PreserveUnselectedClientSkill(old.Key)) continue;
             var before = Read(plan.Root, old.Key);
             if (before == null) continue;
             if (Digest(before) != old.Value)
@@ -173,6 +198,9 @@ internal static partial class PortableEngine
             AdapterKeys = effective.Where(id => !catalog[id].BuiltIn).ToDictionary(id => id, id => catalog[id].Key, StringComparer.Ordinal),
             Tools = effective, Optional = plan.Skills, OptionalTools = plan.OptionalTools, OptionalMcp = plan.OptionalMcp, RoleVersions = new(previous.RoleVersions,StringComparer.OrdinalIgnoreCase),
             SetupTools = setups.ToDictionary(x => x.Id, x => x.SetupId, StringComparer.OrdinalIgnoreCase),
+            SetupFiles = setups.ToDictionary(x => x.Id, x => generated.Keys.Where(path =>
+                path.StartsWith($"agentenv/tools/{x.Id}/", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.Ordinal).ToArray(), StringComparer.OrdinalIgnoreCase),
             RuleFiles = new(previous.RuleFiles, StringComparer.OrdinalIgnoreCase) };
         foreach (var rule in new[] { "AGENTS.md" }.Concat(effective.Select(t => catalog[t].Rules)).Where(s => s.Length > 0).Distinct())
         {
@@ -211,7 +239,7 @@ internal static partial class PortableEngine
         foreach (var kv in generated) state.Files[kv.Key] = Digest(kv.Value);
         foreach (var item in previous.Files.Where(kv => !state.Files.ContainsKey(kv.Key) &&
             (protectedFiles.Contains(kv.Key) || PreserveExistingConfig(kv.Key) ||
-             (previous.Role == plan.Role && kv.Key.Contains("/skills/")))))
+             PreserveUnselectedClientSkill(kv.Key))))
             state.Files[item.Key] = item.Value;
         foreach (var tool in effective)
             PrepareClientMcp(plan.Root, catalog[tool], mcp, previous, state, edits, manual, recoveries, watch,
@@ -226,8 +254,10 @@ internal static partial class PortableEngine
         // Keep a snapshot even when the full-target receipt would otherwise be unchanged.
         edits.Add(new(StatePath, stateBefore, stateAfter));
         foreach (var issue in manual) log($"需手工处理：{issue.Path} {issue.Item} · {issue.Reason}");
-        static InventoryItem Item(string id, Capability card, string action) =>
-            new(card.Kind, id, card.Title, action, card.Dependencies ?? []);
+        InventoryItem Item(string id, Capability card, string action) =>
+            new(card.Kind, id, card.Title, action, (card.Dependencies ?? []).Select(dep =>
+                card.Kind == CapabilityKind.Tool && setups.Any(step => step.Id == id)
+                    ? dep with { CurrentVersion = DependencyVersions.Read(plan.Root, dep) } : dep).ToArray());
         return new(plan.Root, edits, conflicts)
         {
             Manual = manual, Recoveries = recoveries, Watch = watch, Baseline = previous,
@@ -272,7 +302,7 @@ internal static partial class PortableEngine
         var begins = Regex.Matches(original, Regex.Escape(begin)).Count;
         var ends = Regex.Matches(original, Regex.Escape(end)).Count;
         if (begins == 0 && ends == 0) return null;
-        var bounds = @"(?m)^" + Regex.Escape(begin) + @"\r?\n(?<body>[\s\S]*?)\r?\n" + Regex.Escape(end) + @"(?=\r?$)";
+        var bounds = @"(?m)^" + Regex.Escape(begin) + @"\r?\n(?:(?<body>[\s\S]*?)\r?\n)?" + Regex.Escape(end) + @"(?=\r?$)";
         var match = Regex.Match(original, bounds);
         if (begins != 1 || ends != 1 || !match.Success)
             throw new InvalidDataException($"托管块不完整：{begin}");
