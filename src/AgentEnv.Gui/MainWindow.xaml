@@ -368,7 +368,9 @@
       </Border>
      </StackPanel>
 
-     <StackPanel x:Name="ClientPage" Visibility="Collapsed">
+     <Border x:Name="ClientOptionsCard" Style="{StaticResource CardShell}" Margin="0,12,0,0" Visibility="Collapsed">
+      <Expander x:Name="ClientOptions" Header="AI 客户端" HorizontalContentAlignment="Stretch">
+     <StackPanel x:Name="ClientPage" Visibility="Collapsed" Margin="0,8,0,0">
       <UniformGrid x:Name="ToolsPanel" Columns="2" AutomationProperties.Name="可配置的 AI 客户端"/>
       <Grid Margin="0,5,10,0">
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -378,6 +380,8 @@
                   FontSize="12" VerticalAlignment="Center"/>
       </Grid>
      </StackPanel>
+      </Expander>
+     </Border>
      <StackPanel x:Name="CorePage" Visibility="Collapsed">
       <Border x:Name="DomainRoleBadge" Style="{StaticResource CardShell}" HorizontalAlignment="Left"
               Background="{StaticResource SelectedSurface}" BorderBrush="{StaticResource Hairline}"
@@ -408,7 +412,9 @@
        </ItemsControl.ItemTemplate>
       </ItemsControl>
      </StackPanel>
-     <StackPanel x:Name="SkillPage" Visibility="Collapsed">
+     <Border x:Name="CustomOptionsCard" Style="{StaticResource CardShell}" Margin="0,8,0,0" Visibility="Collapsed">
+      <Expander x:Name="CustomOptions" Header="自定义可选能力" HorizontalContentAlignment="Stretch">
+     <StackPanel x:Name="SkillPage" Visibility="Collapsed" Margin="0,9,0,0">
       <Border x:Name="OptionalSummary" Background="{StaticResource SelectedSurface}" CornerRadius="{StaticResource PillRadius}"
               Padding="10,5" HorizontalAlignment="Left" Margin="0,0,0,14">
        <TextBlock x:Name="SkillCount" Foreground="{StaticResource Accent}" FontSize="12" FontWeight="SemiBold"
@@ -420,6 +426,8 @@
       <TextBlock x:Name="OptionalNote" Text="上次的选择会保留。取消已部署的工具或 MCP，只移除未被手动修改的托管内容。"
                  Style="{StaticResource Secondary}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0"/>
      </StackPanel>
+      </Expander>
+     </Border>
     </StackPanel>
     <StackPanel x:Name="ReportPage" Visibility="Collapsed">
      <Border x:Name="ResultBadge" Visibility="Collapsed" HorizontalAlignment="Left"
@@ -463,31 +471,15 @@
        <StackPanel x:Name="ManualRows"/>
       </StackPanel>
      </Border>
-     <Border x:Name="SafeArea" Style="{StaticResource CardShell}" Visibility="Collapsed"
-             Padding="7,5" Margin="0,2,0,10">
-      <Expander x:Name="SafeChanges" AutomationProperties.Name="可直接部署">
-       <ItemsControl x:Name="SafeRows" Margin="12,4,5,0">
-        <ItemsControl.ItemTemplate>
-         <DataTemplate>
-          <Grid Margin="0,2,0,2">
-           <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition/></Grid.ColumnDefinitions>
-           <Border HorizontalAlignment="Left" VerticalAlignment="Top" Padding="6,2" CornerRadius="{StaticResource PillRadius}">
-            <Border.Style>
-             <Style TargetType="Border">
-              <Setter Property="Background" Value="{StaticResource SelectedSurface}"/>
-              <Style.Triggers>
-               <DataTrigger Binding="{Binding Action}" Value="移除"><Setter Property="Background" Value="{StaticResource CautionSurface}"/></DataTrigger>
-               <DataTrigger Binding="{Binding Action}" Value="更新"><Setter Property="Background" Value="#E7EFFA"/></DataTrigger>
-              </Style.Triggers>
-             </Style>
-            </Border.Style>
-            <TextBlock Text="{Binding Action}" Foreground="{StaticResource Ink}" FontSize="11" FontWeight="SemiBold"/>
-           </Border>
-           <TextBlock Grid.Column="1" Text="{Binding Path}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"/>
-          </Grid>
-         </DataTemplate>
-        </ItemsControl.ItemTemplate>
-       </ItemsControl>
+     <Border x:Name="ReviewAtGlance" Style="{StaticResource CardShell}" Margin="0,0,0,10" Visibility="Collapsed">
+      <StackPanel>
+       <TextBlock x:Name="ReviewTarget" Style="{StaticResource SectionTitle}" TextWrapping="Wrap"/>
+       <TextBlock x:Name="ReviewProject" Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+     <Border x:Name="CapabilityInventoryCard" Style="{StaticResource CardShell}" Visibility="Collapsed" Margin="0,0,0,10">
+      <Expander x:Name="CapabilityInventory" Header="查看能力清单" HorizontalContentAlignment="Stretch">
+       <StackPanel x:Name="CapabilityInventoryRows" Margin="0,6,0,0"/>
       </Expander>
      </Border>
      <Border x:Name="ResultNextPanel" Style="{StaticResource CardShell}" Visibility="Collapsed" Margin="0,0,0,12">
@@ -516,6 +508,33 @@
      <Border x:Name="AdvancedReview" Style="{StaticResource CardShell}" Visibility="Collapsed" Padding="7,5" Margin="0,0,0,6">
       <Expander x:Name="AdvancedReviewDetails" Header="部署详情" HorizontalContentAlignment="Stretch">
        <StackPanel Margin="10,6,0,0">
+     <Border x:Name="SafeArea" Style="{StaticResource CardShell}" Visibility="Collapsed"
+             Padding="7,5" Margin="0,2,0,10">
+      <Expander x:Name="SafeChanges" AutomationProperties.Name="可直接部署">
+       <ItemsControl x:Name="SafeRows" Margin="12,4,5,0">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <Grid Margin="0,2,0,2">
+           <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition/></Grid.ColumnDefinitions>
+           <Border HorizontalAlignment="Left" VerticalAlignment="Top" Padding="6,2" CornerRadius="{StaticResource PillRadius}">
+            <Border.Style>
+             <Style TargetType="Border">
+              <Setter Property="Background" Value="{StaticResource SelectedSurface}"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding Action}" Value="移除"><Setter Property="Background" Value="{StaticResource CautionSurface}"/></DataTrigger>
+               <DataTrigger Binding="{Binding Action}" Value="更新"><Setter Property="Background" Value="#E7EFFA"/></DataTrigger>
+              </Style.Triggers>
+             </Style>
+            </Border.Style>
+            <TextBlock Text="{Binding Action}" Foreground="{StaticResource Ink}" FontSize="11" FontWeight="SemiBold"/>
+           </Border>
+           <TextBlock Grid.Column="1" Text="{Binding Path}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"/>
+          </Grid>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </Expander>
+     </Border>
      <Border x:Name="OnlineNotice" Style="{StaticResource CardShell}" Background="{StaticResource CautionSurface}"
              BorderBrush="{StaticResource CautionOutline}" Margin="0,0,0,12" Visibility="Collapsed">
       <Expander x:Name="OnlineDetails" Header="在线 MCP 地址" HorizontalContentAlignment="Stretch">
@@ -547,7 +566,7 @@
        </StackPanel>
       </Expander>
      </Border>
-     <Border Style="{StaticResource CardShell}" Padding="7,5" Margin="0,5,0,0">
+     <Border x:Name="LogCard" Style="{StaticResource CardShell}" Padding="7,5" Margin="0,5,0,0">
       <Expander x:Name="LogExpander" Header="查看详细日志">
        <TextBox x:Name="LogBox" Style="{StaticResource LogSurface}" AutomationProperties.Name="部署日志" IsReadOnly="True"
                 Margin="0,2,0,2" Height="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap"/>
@@ -555,11 +574,13 @@
      </Border>
      <Border x:Name="InventoryPanel" Style="{StaticResource CardShell}" Background="#F2F7FE" BorderBrush="#D9E7F7"
              Visibility="Collapsed" Margin="0,2,0,10">
+      <Expander x:Name="DependencyReviewDetails" Header="待安装的环境依赖" HorizontalContentAlignment="Stretch">
       <StackPanel>
        <TextBlock x:Name="InventoryTitle" Text="环境依赖" Style="{StaticResource SectionTitle}"/>
        <TextBlock Text="只列出本次计划安装或更新的依赖。" Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,6"/>
        <StackPanel x:Name="InventoryGroups" AutomationProperties.Name="待安装的环境依赖"/>
       </StackPanel>
+      </Expander>
      </Border>
     </StackPanel>
    </StackPanel>

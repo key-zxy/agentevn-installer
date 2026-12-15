@@ -115,8 +115,12 @@ public partial class MainWindow : Window
             BuildClientCards();
             _clientReady = true;
             var preferred = _adapters.Values.FirstOrDefault(a => a.Preferred)?.Id ?? _adapters.Values.FirstOrDefault()?.Id;
+            var remembered = _previous.Tools.Where(_tools.ContainsKey).ToArray();
+            var configured = _adapters.Values.Where(a => a.Mcp.Length > 0 && File.Exists(Path.Combine(_root, a.Mcp)) ||
+                a.Skills.Length > 0 && Directory.Exists(Path.Combine(_root, a.Skills))).Select(a => a.Id).ToArray();
             foreach (var tool in _tools)
-                tool.Value.IsChecked = _previous.Tools.Length == 0 ? tool.Key == preferred : _previous.Tools.Contains(tool.Key);
+                tool.Value.IsChecked = remembered.Length > 0 ? remembered.Contains(tool.Key) :
+                    configured.Length == 1 ? tool.Key == configured[0] : tool.Key == preferred;
             if (_localSource == null)
             {
                 _error = "没有找到随附环境包。填写局域网共享路径后即可继续。";
@@ -427,6 +431,8 @@ public partial class MainWindow : Window
     private void ShowStep(Step number)
     {
         _wizard.Step = number;
+        if (number == Step.Client) ClientOptions.IsExpanded = true;
+        if (number == Step.Optional) CustomOptions.IsExpanded = true;
         Status.Text = "";
         Render();
         BodyScroll.ScrollToTop();
@@ -434,7 +440,12 @@ public partial class MainWindow : Window
 
     private void Render()
     {
-        StepLabel.Text = $"{(int)_wizard.Step + 1} / {Steps.Length} · {Steps[(int)_wizard.Step]}";
+        StepLabel.Text = _wizard.Step switch {
+            Step.Role => "1 / 2 · 选择环境",
+            Step.Review => "2 / 2 · 确认安装",
+            Step.Result => _wizard.IsBusy ? "安装中" : "安装结果",
+            _ => Steps[(int)_wizard.Step]
+        };
         var current = (int)_wizard.Step;
         StepDots.Visibility = Visibility.Collapsed;
         StepDots.ItemsSource = Steps.Select((label, i) => new {
@@ -447,9 +458,13 @@ public partial class MainWindow : Window
         }).ToArray();
         ConfigurePage.Visibility = _wizard.Step < Step.Review ? Visibility.Visible : Visibility.Collapsed;
         RolePage.Visibility = _wizard.Step == Step.Role ? Visibility.Visible : Visibility.Collapsed;
-        ClientPage.Visibility = _wizard.Step == Step.Client ? Visibility.Visible : Visibility.Collapsed;
+        ClientOptionsCard.Visibility = _wizard.Step is Step.Role or Step.Client && _clientReady ? Visibility.Visible : Visibility.Collapsed;
+        ClientPage.Visibility = ClientOptionsCard.Visibility;
         CorePage.Visibility = _wizard.Step is Step.Common or Step.Domain ? Visibility.Visible : Visibility.Collapsed;
-        SkillPage.Visibility = _wizard.Step == Step.Optional ? Visibility.Visible : Visibility.Collapsed;
+        CustomOptionsCard.Visibility = (_wizard.Step == Step.Role && _optional.Count > 0) || _wizard.Step == Step.Optional
+            ? Visibility.Visible : Visibility.Collapsed;
+        SkillPage.Visibility = CustomOptionsCard.Visibility;
+        ClientOptions.IsEnabled = CustomOptions.IsEnabled = !_wizard.IsBusy && SourceTabMatches;
         ReportPage.Visibility = _wizard.Step >= Step.Review ? Visibility.Visible : Visibility.Collapsed;
         AdvancedReview.Visibility = _wizard.Step == Step.Review ? Visibility.Visible : Visibility.Collapsed;
         AdvancedReviewDetails.Header = _shownReview?.OnlineMcp.Count > 0 ? "部署详情 · 含在线 MCP" : "部署详情";
@@ -462,7 +477,7 @@ public partial class MainWindow : Window
         CoreCount.Visibility = capabilities.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         CoreCount.Text = isDomain ? "这个岗位没有额外能力，可以直接继续。" : "没有公共能力，可以直接继续。";
         (PageTitle.Text, PageDescription.Text) = _wizard.Step switch {
-            Step.Role => (Copy("roleTitle","选择你的岗位"), Copy("roleDescription","部署器会按岗位选好默认配置。")),
+            Step.Role => (Copy("roleTitle","选择你的岗位"), Copy("roleDescription","选择岗位，安装器会准备对应的团队环境。")),
             Step.Client => (Copy("clientTitle","选择 AI 客户端"), Copy("clientDescription","勾选你平时用的工具，可以多选。")),
             Step.Common => (Copy("commonTitle","公共能力"), Copy("commonDescription","所有岗位都会配置这些能力，不用勾选。")),
             Step.Domain => (Copy("domainTitle","岗位专属能力"), Copy("domainDescription","这里只显示当前岗位独有的能力，不重复列出公共能力。").Replace("{role}",_wizard.Role?.Label ?? "",StringComparison.Ordinal)),
@@ -505,11 +520,19 @@ public partial class MainWindow : Window
 
         var selected = SelectedTools();
         ClientCount.Text = selected.Length == 0 ? "请至少选一个" : $"已选 {selected.Length} 个";
+        var clientNames = string.Join("、", selected.Select(id => _adapters[id].Label));
+        ClientOptions.Header = selected.Length == 0 ? "AI 客户端 · 请至少选一个" : $"AI 客户端 · {clientNames}";
+        CustomOptions.Header = $"自定义可选能力 · 已选 {_optional.Values.Count(x => x.Box.IsChecked == true)} 项";
         OptionalSummary.Visibility = OptionalNote.Visibility = _optional.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         OptionalEmpty.Visibility = _optional.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SkillCount.Text = $"已选 {_optional.Count(s => s.Value.Box.IsChecked == true)} / {_optional.Count} 项";
         if (_plan != null)
             Summary.Text = $"岗位  {_wizard.Role?.Label ?? _plan.Role}\n项目  {_plan.Root}\n来源  {sourceLabel}\n客户端  {string.Join("、", _adapters.Values.Where(c => _plan.Tools.Contains(c.Id)).Select(c => c.Label))}" ;
+        ReviewAtGlance.Visibility = _wizard.Step == Step.Review && _plan != null ? Visibility.Visible : Visibility.Collapsed;
+        ReviewTarget.Text = $"{_wizard.Role?.Label ?? _plan?.Role}  ·  {clientNames}";
+        ReviewProject.Text = _plan == null ? "" : $"部署到 {_plan.Root}";
+        CapabilityInventoryCard.Visibility = _wizard.Step >= Step.Review && CapabilityInventoryRows.Children.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         ReviewVersions.Text = $"岗位环境：{roleLocal} → {Unknown(_targetVersion,"未指定")}\n公共环境：{Unknown(installedCommon,"未部署")} → {Unknown(_commonVersion,"未指定")}";
         Impact.Text = "只配置此项目。MCP 不会启动，也不会提交 SVN。";
         BackButton.Visibility = _wizard.Step == Step.Role ? Visibility.Collapsed : Visibility.Visible;
@@ -532,10 +555,12 @@ public partial class MainWindow : Window
         ManualArea.Visibility = ManualRows.Children.Count > 0 &&
             (_wizard.Step == Step.Review || (_wizard.Step == Step.Result && _partialResult))
             ? Visibility.Visible : Visibility.Collapsed;
-        CopyButton.Visibility = _wizard.Step >= Step.Review && !_wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        LogCard.Visibility = _wizard.Step == Step.Result || (_wizard.Step == Step.Review && !_readyToApply && !_wizard.IsBusy)
+            ? Visibility.Visible : Visibility.Collapsed;
+        CopyButton.Visibility = _wizard.Step == Step.Result && !_wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         Progress.Visibility = _wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         NextButton.Content = _wizard.Step switch {
-            Step.Optional => "检查计划", Step.Review when _wizard.IsBusy => "检查中",
+            Step.Role or Step.Optional => "检查并继续", Step.Review when _wizard.IsBusy => "检查中",
             Step.Review when McpChoicesChanged() => "检查所选 MCP 替换",
             Step.Review when _readyToApply && _shownReview is { } review &&
                 (review.Manual.Count > 0 || _conflictChoices.Values.Any(x => x.IsChecked != true)) =>
@@ -545,10 +570,10 @@ public partial class MainWindow : Window
             Step.Review => "重新检查",
             Step.Result when _wizard.IsBusy => _resultOutcome == DeploymentOutcome.Running ? "部署中" : "请稍候",
             Step.Result when _resultOutcome == DeploymentOutcome.Failed => "重新检查",
-            Step.Result => "完成", _ => "继续"
+            Step.Result => "关闭", _ => "继续"
         };
         NextButton.IsEnabled = !_wizard.IsBusy && (_wizard.Step >= Step.Review || (_error == null && _wizard.Role != null && _root != null)) &&
-            (_wizard.Step != Step.Client || selected.Length > 0) &&
+            (_wizard.Step is not (Step.Role or Step.Client) || selected.Length > 0) &&
             (_wizard.Step != Step.Role || SourceTabMatches);
         NextButton.IsDefault = _wizard.Step != Step.Review || !_readyToApply || McpChoicesChanged();
     }
@@ -602,9 +627,12 @@ public partial class MainWindow : Window
         if (_shownReview is not { } plan) return;
         var kept = _conflictChoices.Values.Count(x => x.IsChecked != true);
         ConflictTitle.Text = $"文件冲突 · {plan.Conflicts.Count} 项";
-        ReportTitle.Text = "检查与确认";
+        ReportTitle.Text = "确认安装";
         var totals = new List<string>();
-        if (ReadyCount(plan) > 0) totals.Add($"将改动 {ReadyCount(plan)} 项");
+        foreach (var group in SafeRows.Items.Cast<ReviewChange>().GroupBy(x => x.Action))
+            totals.Add($"{group.Key} {group.Count()} 项");
+        var overwrite = _conflictChoices.Values.Count(x => x.IsChecked == true);
+        if (overwrite > 0) totals.Add($"覆盖 {overwrite} 项");
         if (kept > 0) totals.Add($"保留本机 {kept} 项");
         if (plan.Manual.Count > 0) totals.Add($"需手工处理 {plan.Manual.Count} 项");
         if (InventoryGroups.Children.Count > 0) totals.Add($"待安装依赖 {InventoryGroups.Children.Count} 项");
@@ -618,6 +646,8 @@ public partial class MainWindow : Window
     {
         _shownReview = plan;
         InventoryGroups.Children.Clear();
+        CapabilityInventoryRows.Children.Clear();
+        CapabilityInventory.IsExpanded = DependencyReviewDetails.IsExpanded = false;
         AdvancedReviewDetails.IsExpanded = ReviewDetails.IsExpanded = OnlineDetails.IsExpanded = ProbeDetails.IsExpanded = false;
         ProbeRows.Children.Clear();
         ProbePanel.Visibility = Visibility.Collapsed;
@@ -650,6 +680,16 @@ public partial class MainWindow : Window
         SafeRows.ItemsSource = null;
         ShowManual(Array.Empty<ManualIssue>(), false);
         if (plan == null) { Render(); return; }
+        foreach (var group in plan.Inventory.GroupBy(item => item.Kind).OrderBy(group => group.Key))
+        {
+            var heading = CapabilitySection.Create(group.Key, Array.Empty<Capability>(), group.Count());
+            var list = new ItemsControl { ItemsSource = group.Select(item => item.Title).ToArray(),
+                Margin = new Thickness(14, 4, 0, 6) };
+            CapabilityInventoryRows.Children.Add(new Expander {
+                Header = heading, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
+                Style = (Style)FindResource("CapabilityExpander"), Content = list
+            });
+        }
         ShowProbeTools(plan);
         ShowInventory(plan);
         var conflictPaths = plan.Conflicts.Select(x => x.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -657,7 +697,7 @@ public partial class MainWindow : Window
             .Select(x => new ReviewChange(x.Before == null ? "新增" : x.After == null ? "移除" : "更新", x.Relative))
             .Concat(plan.Recoveries.Select(message => new ReviewChange("恢复", message))).ToArray();
         SafeChanges.Header = $"文件与配置改动 · {safe.Length} 项";
-        SafeChanges.IsExpanded = safe.Length <= 5;
+        SafeChanges.IsExpanded = false;
         SafeRows.ItemsSource = safe;
         foreach (var edit in plan.Conflicts)
         {
@@ -810,7 +850,7 @@ public partial class MainWindow : Window
         _partialResult = false;
         ShowReview(null);
         _readyToApply = false;
-        ShowStep(_wizard.Step >= Step.Review ? Step.Optional : (_wizard.Step == Step.Role ? Step.Role : _wizard.Step - 1));
+        ShowStep(Step.Role);
     }
 
     private void CopySummary(object sender, RoutedEventArgs e)
@@ -826,11 +866,12 @@ public partial class MainWindow : Window
         catch (System.Runtime.InteropServices.COMException) { Status.Text += "（剪贴板暂不可用）"; }
     }
 
-    private async void Next(object sender, RoutedEventArgs e)
+    private async void Next(object sender, RoutedEventArgs e) => await AdvanceAsync();
+
+    private async Task AdvanceAsync()
     {
         if (_wizard.IsBusy || !NextButton.IsEnabled) return;
-        if (_wizard.Step < Step.Optional) { ShowStep(_wizard.Step + 1); return; }
-        if (_wizard.Step == Step.Optional)
+        if (_wizard.Step == Step.Role)
         {
             string[] Selection(CapabilityKind kind) => _optional
                 .Where(s => s.Key.Kind == kind && s.Value.Box.IsChecked == true).Select(s => s.Key.Id).ToArray();
@@ -1010,7 +1051,28 @@ public partial class MainWindow : Window
         _ = await CliBridge.DoctorAsync(_root, null, _wizard.Role.Id, plan.Tools).ConfigureAwait(false);
     }
 
-    internal void ShowClientPageForPreview() => ShowStep(Step.Client);
+    internal void ShowClientPageForPreview()
+    {
+        ShowStep(Step.Client);
+        ClientOptions.IsExpanded = true;
+    }
+
+    internal async Task VerifyTwoStepAsync()
+    {
+        ShowStep(Step.Role);
+        if (StepLabel.Text != "1 / 2 · 选择环境" || ClientOptions.IsExpanded || CustomOptions.IsExpanded ||
+            !NextButton.IsEnabled || _wizard.Role == null)
+            throw new InvalidOperationException("环境首页应可直接进入确认页。");
+        await AdvanceAsync();
+        if (_wizard.Step != Step.Review || StepLabel.Text != "2 / 2 · 确认安装" || !_readyToApply ||
+            _shownReview == null || SafeChanges.IsExpanded || CapabilityInventory.IsExpanded || DependencyReviewDetails.IsExpanded)
+            throw new InvalidOperationException("两步流程未直接进入精简确认页：" + ReportDescription.Text);
+        if (_conflictChoices.Values.Any(choice => choice.IsChecked == true))
+            throw new InvalidOperationException("不能默认覆盖本地配置。");
+        Back(this, new RoutedEventArgs());
+        if (_wizard.Step != Step.Role || _plan != null || _readyToApply)
+            throw new InvalidOperationException("返回首页应清除旧计划。");
+    }
 
     internal void ShowDomainPageForPreview(bool alternate)
     {
@@ -1022,6 +1084,7 @@ public partial class MainWindow : Window
     internal void ShowOptionalPageForPreview(bool expand)
     {
         ShowStep(Step.Optional);
+        CustomOptions.IsExpanded = true;
         if (expand && SkillsPanel.Children.OfType<Expander>().FirstOrDefault() is { } group)
         {
             group.IsExpanded = true;
@@ -1327,7 +1390,7 @@ public partial class MainWindow : Window
         ShowResultPageForPreview("complete");
         if (ReportTitle.Text != "部署完成" || !ReportDescription.Text.Contains("已处理 6 项") ||
             !ResultNextHint.Text.Contains("重新打开") || ResultDiagnostics.IsExpanded || ResultSetupDetails.IsExpanded ||
-            ManualArea.IsVisible || NextButton.Content as string != "完成")
+            ManualArea.IsVisible || NextButton.Content as string != "关闭")
             throw new InvalidOperationException("完整部署的结果页状态不正确。");
         ShowResultPageForPreview("partial");
         if (ReportTitle.Text != "部分部署完成" || !ReportDescription.Text.Contains("保留或跳过 1 项") ||
@@ -1392,7 +1455,7 @@ public partial class MainWindow : Window
         var checkedPlan = _shownReview!;
         var report = (StackPanel)ConflictArea.Parent;
         if (StepDots.Visibility != Visibility.Collapsed || AdvancedReviewDetails.IsExpanded || ReviewDetails.IsExpanded || OnlineDetails.IsExpanded ||
-            report.Children.IndexOf(ConflictArea) >= report.Children.IndexOf(SafeArea) ||
+            report.Children.IndexOf(ConflictArea) >= report.Children.IndexOf(AdvancedReview) ||
             report.Children.IndexOf(InventoryPanel) != report.Children.Count - 1)
             throw new InvalidOperationException("确认页应优先展示冲突，依赖排在最后。");
         var dependencyRow = (StackPanel)((Border)InventoryGroups.Children[0]).Child;

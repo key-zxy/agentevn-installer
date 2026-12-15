@@ -61,7 +61,8 @@ public partial class App : Application
                 var countAt = Array.IndexOf(e.Args, "--expect-bundled-count");
                 var expectedCount = countAt >= 0 && countAt + 1 < e.Args.Length &&
                     int.TryParse(e.Args[countAt+1], out var n) ? n : (int?)null;
-                if (!clientPreview && !commonPreview && !domainPreview && !optionalPreview && !reviewPreview && resultState == null) window.VerifyCapabilityLayout(local >= 0 && local + 1 < e.Args.Length ? e.Args[local+1] : null, expectedCount);
+                if (!e.Args.Contains("--exercise-two-step") && !clientPreview && !commonPreview && !domainPreview && !optionalPreview && !reviewPreview && resultState == null) window.VerifyCapabilityLayout(local >= 0 && local + 1 < e.Args.Length ? e.Args[local+1] : null, expectedCount);
+                if (e.Args.Contains("--exercise-two-step")) await window.VerifyTwoStepAsync();
                 if (e.Args.Contains("--exercise-cli")) await window.VerifyCliBridgeAsync();
                 window.Close();
                 Shutdown(0);

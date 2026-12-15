@@ -1,4 +1,4 @@
-# AgentEnv v0.1.2 / schema 1 配置手册
+# AgentEnv v0.1.3 / schema 1 配置手册
 
 配方是独立示例，不把占位地址、脚本或凭据原样投产。仅在需要时添加目录。模板被安装器读取的规则与行业建议分开记录。
 
@@ -6,7 +6,7 @@
 | --- | --- |
 | agentenv/env-common 与 env-岗位 | env.json，每层独立版本 |
 | 每层 prompt | agents.common.md / agents.role.md、可选 config.yaml、岗位 context.txt |
-| 每层 specs/ID | spec.md；不支持 optional-specs |
+| 每层 specs/ID | spec.md；部署至项目根下的 agentenv/specs/ID/spec.md；不支持 optional-specs |
 | 每层 skills/ID 或 optional-skills/ID | SKILL.md；可选 skill.json、局部 resources |
 | 每层 mcp/ID 或 optional-mcp/ID | mcp.json、本地服务入口和资源（如需） |
 | 每层 tools/ID 或 optional-tools/ID | tool.json、CLI 文件和 README，可选 setup、依赖、探针 |
