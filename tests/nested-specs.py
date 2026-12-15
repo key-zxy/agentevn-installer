@@ -1,0 +1,42 @@
+import json, subprocess, sys, tempfile
+from pathlib import Path
+
+cli=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/"dist/win-x64/agentenv.exe"
+with tempfile.TemporaryDirectory(prefix="agentenv-installer-nested-") as tmp:
+    root=Path(tmp)
+    def put(rel, body="sample"):
+        p=root/rel
+        p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(body,encoding="utf-8")
+        return p
+    for role in ("common","template"):
+        put(f"agentenv/env-{role}/env.json",json.dumps({"schema":1,"id":role,"label":role,"version":"1.0.0"}))
+    def run(*a, ok=True):
+        p=subprocess.run([str(cli),*a,"--root",tmp,"--role","template","--client","codex","--no-optional","--json"],capture_output=True,encoding="utf-8",timeout=60)
+        assert (p.returncode in ((0,2) if a[0]=="apply" else (0,)))==ok,(a,p.returncode,p.stdout,p.stderr)
+        return json.loads(p.stdout) if ok else p.stdout+p.stderr
+    old=put("agentenv/env-template/specs/client-lua-ui/spec.md")
+    p=run("plan")["preview"]
+    assert "client-lua-ui" in {x["id"] for x in p["inventory"]}
+    run("apply","--plan-id",p["planId"])
+    assert (root/"agentenv/specs/client-lua-ui/spec.md").exists()
+    old.unlink()
+    old.parent.rmdir()
+    put("agentenv/env-template/specs/lua/ui/spec.md")
+    put("agentenv/env-template/specs/lua/ui/reference/example/spec.md")
+    put("agentenv/env-common/specs/design/ui/spec.md")
+    custom=put("agentenv/specs/custom/notes/spec.md","local")
+    p=run("plan")["preview"]
+    assert {"lua/ui","design/ui"}<={x["id"] for x in p["inventory"]}
+    assert not any(x["id"]=="lua/ui/reference/example" for x in p["inventory"])
+    assert any(x["path"]=="agentenv/specs/custom/notes/spec.md" for x in p["manual"])
+    assert any(x["path"]=="agentenv/specs/client-lua-ui/spec.md" and x["action"]=="remove" for x in p["changes"])
+    run("apply","--plan-id",p["planId"])
+    assert (root/"agentenv/specs/lua/ui/spec.md").exists()
+    assert (root/"agentenv/specs/lua/ui/reference/example/spec.md").exists()
+    assert (root/"agentenv/specs/design/ui/spec.md").exists()
+    assert not (root/"agentenv/specs/client-lua-ui/spec.md").exists()
+    assert custom.read_text(encoding="utf-8")=="local"
+    put("agentenv/env-template/specs/design/ui/spec.md")
+    assert "Duplicate Spec capability path: design/ui" in run("plan",ok=False)
+    print("PASS flat install, nested upgrade, same leaf across domains, custom preservation, duplicate rejection")

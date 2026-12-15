@@ -157,3 +157,11 @@ CLI 先查看，再用返回的 probeId 确认。修改工具清单或脚本后�
 agentenv check-tool --role dev --tool example --json
 agentenv check-tool --role dev --tool example --probe-id <probeId> --json
 ~~~
+
+## Nested Spec layout
+
+A Spec lives at `env-<role>/specs/<capability>/spec.md`. Optional domain folders may precede the capability, for example `env-client/specs/lua/ui/spec.md` becomes `agentenv/specs/lua/ui/spec.md`. Flat layouts still work; the full relative path is the identity. For example, `lua/ui` and `design/ui` can coexist, but duplicate full paths across environment layers are rejected. Any folders under a capability that already has a `spec.md` are its supporting files, not separate capabilities.
+
+When moving a managed Spec to a domain, review the deployment plan: it adds the new path and removes the old unmodified managed file. Locally modified or unmanaged old files are preserved for manual review. Update any project navigation and unarchived change paths in the environment bundle before deploying.
+
+Run the regression after building: `py -3 tests/nested-specs.py dist/win-x64/agentenv.exe`.

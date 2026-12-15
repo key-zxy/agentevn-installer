@@ -84,7 +84,7 @@ internal static partial class PortableEngine
             throw new InvalidDataException("此工作副本需要同时勾选之前部署过的客户端。取消客户端安装请先备份并单独处理配置。");
 
         var generated = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        var specs = Units(source, plan.Role, "specs", "spec.md");
+        var specs = SpecUnits(source, plan.Role);
         foreach (var capability in specs)
             CopyTree(source, capability.Value, $"agentenv/specs/{capability.Key}", generated);
         var tools = RequiredToolUnits(source, plan.Role);
@@ -163,9 +163,9 @@ internal static partial class PortableEngine
         var specDir = Safe(plan.Root, "agentenv/specs");
         if (Directory.Exists(specDir))
         {
-            foreach (var unit in Directory.EnumerateDirectories(specDir))
+            foreach (var (id, _) in SpecDirectories(plan.Root, specDir, false))
             {
-                var marker = $"agentenv/specs/{Path.GetFileName(unit)}/spec.md";
+                var marker = $"agentenv/specs/{id}/spec.md";
                 if (!generated.ContainsKey(marker) && !previous.Files.ContainsKey(marker) && Read(plan.Root, marker) != null)
                     manual.Add(new(marker, null, "额外的本地规范未受部署器管理，原样保留。", specHelp));
             }

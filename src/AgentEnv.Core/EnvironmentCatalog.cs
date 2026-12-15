@@ -129,6 +129,49 @@ internal static partial class PortableEngine
         return result;
     }
 
+    // Specs use their path relative to the specs root as the capability identity.
+    private static IEnumerable<(string Id, string Directory)> SpecDirectories(string root, string start, bool validate, string prefix = "", int depth = 0)
+    {
+        if (depth >= 32) throw new InvalidDataException("Spec nesting exceeds 32 levels.");
+        foreach (var candidate in Directory.EnumerateDirectories(start))
+        {
+            var name = Path.GetFileName(candidate);
+            if (name is ".git" or ".svn" or "__pycache__" ||
+                (File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0) continue;
+            var child = Safe(root, Rel(root, candidate));
+            var id = prefix.Length == 0 ? name : $"{prefix}/{name}";
+            var marker = Path.Combine(child, "spec.md");
+            if (File.Exists(marker) && (File.GetAttributes(marker) & FileAttributes.ReparsePoint) == 0)
+            {
+                _ = Safe(root, Rel(root, marker));
+                if (validate)
+                    foreach (var part in id.Split('/')) ValidId(part);
+                yield return (id, child);
+            }
+            else
+                foreach (var nested in SpecDirectories(root, child, validate, id, depth + 1)) yield return nested;
+        }
+    }
+
+    private static Dictionary<string, string> SpecUnits(string root, string role)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var layer in Layers(root, role))
+        {
+            var path = Safe(root, Rel(root, Path.Combine(layer.Directory, "specs")));
+            if (!Directory.Exists(path)) continue;
+            foreach (var (id, directory) in SpecDirectories(root, path, true))
+                if (!result.TryAdd(id, directory))
+                    throw new InvalidDataException($"Duplicate Spec capability path: {id}");
+        }
+        foreach (var id in result.Keys)
+            for (var slash = id.IndexOf('/'); slash >= 0; slash = id.IndexOf('/', slash + 1))
+                if (result.ContainsKey(id[..slash]))
+                    throw new InvalidDataException($"Spec capability cannot also contain another capability: {id}");
+        return result;
+    }
+
+
     internal static Dictionary<string, string> Optional(string root, string role) => Units(root, role, "optional-skills", "SKILL.md");
 
     internal static Dictionary<string, string> OptionalToolUnits(string root, string role) =>
@@ -187,7 +230,7 @@ internal static partial class PortableEngine
         bool InCommon(string dir) => dir.StartsWith(layers[0].Directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         var common = new List<Capability>();
         var domain = new List<Capability>();
-        var specs = Units(root, role, "specs", "spec.md");
+        var specs = SpecUnits(root, role);
         var sharedSpecs = specs.Count(x => InCommon(x.Value));
         var roleSpecs = specs.Count - sharedSpecs;
         if (sharedSpecs > 0) common.Add(new(CapabilityKind.Spec, "团队公共规范", $"包含 {sharedSpecs} 项各岗位共用的项目规范。"));
