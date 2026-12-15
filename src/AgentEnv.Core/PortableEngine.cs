@@ -43,7 +43,8 @@ internal static partial class PortableEngine
 
     private static bool AllowedOwnedPath(string path, IReadOnlyDictionary<string, ClientAdapter> catalog)
     {
-        if (path.Equals("agentenv/config.yaml", StringComparison.OrdinalIgnoreCase)) return true;
+        if (path.Equals("agentenv/config.yaml", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("agentenv/specs/index.html", StringComparison.OrdinalIgnoreCase)) return true;
         return Regex.IsMatch(path, @"^agentenv/(?:specs|tools|[.]deployment-state/remote-mcp)/[a-z0-9_-]+/.+", RegexOptions.IgnoreCase) ||
             catalog.Values.Any(a => path.StartsWith(a.Skills + "/", StringComparison.OrdinalIgnoreCase));
     }

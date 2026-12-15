@@ -165,3 +165,8 @@ A Spec lives at `env-<role>/specs/<capability>/spec.md`. Optional domain folders
 When moving a managed Spec to a domain, review the deployment plan: it adds the new path and removes the old unmodified managed file. Locally modified or unmanaged old files are preserved for manual review. Update any project navigation and unarchived change paths in the environment bundle before deploying.
 
 Run the regression after building: `py -3 tests/nested-specs.py dist/win-x64/agentenv.exe`.
+
+
+### 可选的 Spec 导览
+
+公共环境可在 env-common/specs/index.html 提供一个离线 HTML 首页。部署器将其作为受管资源同步到 agentenv/specs/index.html，不计入 Spec 能力清单；已有本地修改沿用部署冲突策略。角色目录不覆盖这份公共首页。

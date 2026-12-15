@@ -87,6 +87,11 @@ internal static partial class PortableEngine
         var specs = SpecUnits(source, plan.Role);
         foreach (var capability in specs)
             CopyTree(source, capability.Value, $"agentenv/specs/{capability.Key}", generated);
+        // Optional shared entry page for the whole specification library.
+        // It is a managed asset, not a capability or a role-specific document.
+        var specIndexSource = Rel(source, Path.Combine(roles[0].Directory, "specs", "index.html"));
+        if (Read(source, specIndexSource) is { } specIndex)
+            generated["agentenv/specs/index.html"] = specIndex;
         var tools = RequiredToolUnits(source, plan.Role);
         var optionalTools = OptionalToolUnits(source, plan.Role);
         CheckDistinct(tools, optionalTools, "Tool");

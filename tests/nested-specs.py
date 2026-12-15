@@ -37,6 +37,22 @@ with tempfile.TemporaryDirectory(prefix="agentenv-installer-nested-") as tmp:
     assert (root/"agentenv/specs/design/ui/spec.md").exists()
     assert not (root/"agentenv/specs/client-lua-ui/spec.md").exists()
     assert custom.read_text(encoding="utf-8")=="local"
+    overview = put("agentenv/env-common/specs/index.html", "<!doctype html><title>Shared Specs</title>")
+    put("agentenv/env-template/specs/index.html", "<title>Ignored role override</title>")
+    page = root/"agentenv/specs/index.html"
+    p = run("plan")["preview"]
+    assert any(x["path"] == "agentenv/specs/index.html" and x["action"] == "create" for x in p["changes"])
+    assert "index.html" not in {x["id"] for x in p["inventory"]}
+    run("apply", "--plan-id", p["planId"])
+    assert page.read_bytes() == overview.read_bytes()
+    assert not any(x["path"] == "agentenv/specs/index.html" for x in run("plan")["preview"]["changes"])
+    page.write_text("local edit", encoding="utf-8")
+    overview.write_text("<!doctype html><title>Updated Specs</title>", encoding="utf-8")
+    p = run("plan")["preview"]
+    assert any(x["path"] == "agentenv/specs/index.html" and x.get("conflict") for x in p["changes"])
+    run("apply", "--plan-id", p["planId"])
+    assert page.read_text(encoding="utf-8") == "local edit"
+    print("PASS optional shared Spec index, redeploy, and local conflict protection")
     put("agentenv/env-template/specs/design/ui/spec.md")
     assert "Duplicate Spec capability path: design/ui" in run("plan",ok=False)
     print("PASS flat install, nested upgrade, same leaf across domains, custom preservation, duplicate rejection")
