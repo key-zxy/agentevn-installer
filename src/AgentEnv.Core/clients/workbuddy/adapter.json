@@ -6,5 +6,5 @@
   "mcpPath": ".workbuddy/mcp.json",
   "mcpFormat": "json-stdio",
   "codec": "bundled/workbuddy",
-  "order": 7
+  "order": 8
 }

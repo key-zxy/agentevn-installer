@@ -49,7 +49,8 @@ Put 'business.txt' 'Unmanaged business file'
 $version=& $cli --version
 Need ($LASTEXITCODE -eq 0 -and $version -like 'AgentEnv*') 'standalone CLI starts'
 $catalog=RunCli 0 @('list')
-Need ($catalog.roles.Count -eq 2 -and $catalog.clients.Count -eq 7) 'detect two roles and seven adapters'
+Need ($catalog.roles.Count -eq 2 -and $catalog.clients.Count -eq 8) 'detect two roles and eight adapters'
+Need (@($catalog.clients | Where-Object {$_.id -eq 'antigravity'}).Count -eq 1) 'antigravity adapter listed'
 $operator=(RunCli 0 @('plan','--role','operator','--client','codex','--details')).preview
 Need (@($operator.changes | Where-Object {$_.path -eq 'agentenv/config.yaml'}).Count -eq 0) 'obsolete config.base.yaml is ignored'
 $select=@('--role','review','--client','codex','--skill','notes')
@@ -62,7 +63,7 @@ Need (($plan.inventory | Where-Object {$_.id -eq 'fixture-local'}).dependencies[
 Need (!(Test-Path -LiteralPath (Join-Path $project 'agentenv\.deployment-state'))) 'preview never writes state'
 
 # Test the WPF entry point against the bundled CLI from an isolated project.
-$psi=[Diagnostics.ProcessStartInfo]::new($gui,'--smoke-test --expect-bundled-count 7 --exercise-cli')
+$psi=[Diagnostics.ProcessStartInfo]::new($gui,'--smoke-test --expect-bundled-count 8 --exercise-cli')
 $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.WorkingDirectory=$bundle
 $p=[Diagnostics.Process]::Start($psi)
 if(!$p.WaitForExit(60000)){$p.Kill();throw 'WPF + CLI test timed out'}
@@ -132,4 +133,12 @@ Write-Output ("ALL TESTS PASSED: " + $project)
 
 $null=RunCli 0 @('install','--yes','--role','operator','--client','codex')
 Need (![IO.File]::ReadAllText((Join-Path $project 'AGENTS.md')).Contains('Do not load the obsolete folder')) 'templates/ no longer provides prompts'
+$agyPlan=(RunCli 0 @('plan','--role','review','--client','codex','--client','antigravity','--mcp','chosen-mcp')).preview
+Need (@($agyPlan.changes | Where-Object {$_.path -eq '.agents/mcp_config.json'}).Count -eq 1) 'antigravity plans .agents/mcp_config.json'
+Need (@($agyPlan.manual | Where-Object {$_.path -eq '.agents/mcp_config.json' -and $_.item -eq 'fixture-remote'}).Count -eq 1) 'antigravity flags bearerTokenEnv MCP for manual auth'
+$agyChosen=@($agyPlan.onlineMcp | Where-Object {$_.id -eq 'chosen-mcp'})[0]
+Need ($agyChosen.clients -contains 'Antigravity') 'antigravity registers unauthenticated remote MCP'
+$agyApplied=(RunCli 2 @('apply','--plan-id',$agyPlan.planId,'--role','review','--client','codex','--client','antigravity','--mcp','chosen-mcp')).result
+$agyCfg=Get-Content -Raw -LiteralPath (Join-Path $project '.agents\mcp_config.json') | ConvertFrom-Json
+Need ($agyCfg.mcpServers.'fixture-local'.command -eq 'missing-fixture-command' -and $agyCfg.mcpServers.'chosen-mcp'.serverUrl -eq 'https://optional.example.invalid/mcp' -and $null -eq $agyCfg.mcpServers.'fixture-remote') 'antigravity writes stdio and remote serverUrl entries to .agents/mcp_config.json'
 Write-Output 'DIRECTORY-ONLY REGRESSION TESTS PASSED'

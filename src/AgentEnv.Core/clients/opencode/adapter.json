@@ -7,5 +7,5 @@
   "alternateMcpPath": "opencode.jsonc",
   "mcpFormat": "open-code-json",
   "codec": "bundled/opencode",
-  "order": 4
+  "order": 5
 }

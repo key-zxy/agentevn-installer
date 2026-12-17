@@ -7,5 +7,5 @@
   "mcpFormat": "json-stdio",
   "rulesPath": ".claude/CLAUDE.md",
   "codec": "bundled/claude",
-  "order": 3
+  "order": 2
 }

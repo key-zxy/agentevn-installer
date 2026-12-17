@@ -89,3 +89,24 @@ Scenario("locked");
     Require(card.DependencySummary?.Contains("缺少时安装") == true && card.SetupSummary?.Contains("准备桥接") == true, "Capability summaries");
     Console.WriteLine("PASS dependency metadata and setup summary");
 }
+
+{
+    Require(ClientAdapters.BuiltIns.TryGetValue("antigravity", out var agy) && agy != null, "Antigravity built-in adapter registered");
+    Require(agy!.Label == "Antigravity" && agy.Skills == ".agents/skills" && agy.Mcp == ".agents/mcp_config.json" && agy.Rules == "",
+        "Antigravity adapter paths");
+    var codec = agy.Codec as JsonMcpFormat ?? throw new Exception("Antigravity uses JSON MCP codec");
+    var local = new McpServer("demo", null, McpTransport.Stdio, "node", ["server.js"], null, null, []);
+    Require(codec.WhyUnsupported(local) == null, "Antigravity supports stdio MCP");
+    var localJson = codec.Entry(local);
+    Require(localJson["command"]?.GetValue<string>() == "node" && localJson["args"]?.AsArray().Count == 1, "Antigravity stdio entry");
+    var remote = new McpServer("remote", null, McpTransport.StreamableHttp, null, [], "https://example.test/mcp", null, []);
+    Require(codec.WhyUnsupported(remote) == null, "Antigravity supports remote Streamable HTTP MCP");
+    var remoteJson = codec.Entry(remote);
+    Require(remoteJson["serverUrl"]?.GetValue<string>() == "https://example.test/mcp", "Antigravity remote entry uses serverUrl");
+    var authed = new McpServer("authed", null, McpTransport.StreamableHttp, null, [], "https://example.test/mcp", "API_TOKEN", []);
+    Require(codec.WhyUnsupported(authed) != null, "Antigravity flags bearerTokenEnv for manual auth");
+    var expectedOrder = new[] { "codex", "claude", "antigravity", "oh-my-pi", "opencode", "cursor", "trae", "workbuddy" };
+    Require(ClientAdapters.BuiltIns.Keys.SequenceEqual(expectedOrder),
+        "Built-in client order: " + string.Join(", ", ClientAdapters.BuiltIns.Keys));
+    Console.WriteLine("PASS Antigravity client adapter");
+}

@@ -6,5 +6,5 @@
   "mcpPath": ".cursor/mcp.json",
   "mcpFormat": "json-stdio",
   "codec": "bundled/cursor",
-  "order": 5
+  "order": 6
 }

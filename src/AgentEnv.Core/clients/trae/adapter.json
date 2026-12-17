@@ -6,5 +6,5 @@
   "mcpPath": ".trae/mcp.json",
   "mcpFormat": "json-stdio",
   "codec": "bundled/trae",
-  "order": 6
+  "order": 7
 }

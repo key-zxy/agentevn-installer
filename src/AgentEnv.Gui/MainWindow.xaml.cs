@@ -142,11 +142,10 @@ public partial class MainWindow : Window
             var row = new DockPanel();
             row.Children.Add(ClientArtwork.Create(client));
             var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            labels.Children.Add(new TextBlock { Text = client.Label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            if (!client.BuiltIn && client.Shape == McpShape.None)
-                labels.Children.Add(new TextBlock { Text = "可配置规则和技能",
-
-                    Style = (Style)FindResource("Secondary"), FontSize = 11 });
+            labels.Children.Add(new TextBlock { Text = client.Label, FontWeight = FontWeights.SemiBold, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+            var caption = client.Mcp.Length > 0 ? client.Mcp : "可配置规则和技能";
+            labels.Children.Add(new TextBlock { Text = caption,
+                Style = (Style)FindResource(client.Mcp.Length > 0 ? "IdentifierText" : "Secondary"), FontSize = 11, Margin = new Thickness(0, 2, 0, 0) });
             row.Children.Add(labels);
             var select = new CheckBox { Style = (Style)FindResource("OptionCard"), Content = row };
             System.Windows.Automation.AutomationProperties.SetName(select, client.Label);
@@ -171,7 +170,7 @@ public partial class MainWindow : Window
         foreach (var role in catalog.Roles)
         {
             var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            label.Children.Add(new TextBlock { Text = role.Label, FontWeight = FontWeights.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap });
+            label.Children.Add(new TextBlock { Text = role.Label, FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap });
             if (_copy.TryGetValue($"roleHint.{role.Id}", out var hint))
                 label.Children.Add(new TextBlock { Text = hint, FontSize = 12, TextWrapping = TextWrapping.Wrap,
                     Style = (Style)FindResource("Secondary"), Margin = new Thickness(0, 4, 0, 0) });
@@ -378,7 +377,7 @@ public partial class MainWindow : Window
                 var choices = new StackPanel();
                 var expander = new Expander {
                     Header = section, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
-                    Style = (Style)FindResource("CapabilityExpander"), IsExpanded = false, Content = choices
+                    Style = (Style)FindResource("CapabilityExpander"), IsExpanded = true, Content = choices
                 };
                 System.Windows.Automation.AutomationProperties.SetName(expander, section.Title);
                 SkillsPanel.Children.Add(expander);
@@ -590,10 +589,10 @@ public partial class MainWindow : Window
         if (!show) return;
         var (badge, bg, ink, title) = _resultOutcome switch
         {
-            DeploymentOutcome.Complete => ("✓  已完成", "SelectedSurface", "#006E68", "部署完成"),
-            DeploymentOutcome.Attention => ("!  有待处理项", "CautionSurface", "#78501D", "部分部署完成"),
-            DeploymentOutcome.Failed => ("×  未完成", "", "#932D27", "部署未完成"),
-            _ => ("正在部署", "HoverSurface", "#30597C", "正在部署项目环境")
+            DeploymentOutcome.Complete => ("✓  已完成", "SuccessSurface", "#047857", "部署完成"),
+            DeploymentOutcome.Attention => ("!  有待处理项", "CautionSurface", "#B45309", "部分部署完成"),
+            DeploymentOutcome.Failed => ("×  未完成", "", "#B91C1C", "部署未完成"),
+            _ => ("正在部署", "SelectedSurface", "#2563EB", "正在部署项目环境")
         };
         ResultBadgeLabel.Text = badge;
         ResultBadge.Background = bg.Length > 0 ? (System.Windows.Media.Brush)FindResource(bg) :
@@ -647,7 +646,8 @@ public partial class MainWindow : Window
         _shownReview = plan;
         InventoryGroups.Children.Clear();
         CapabilityInventoryRows.Children.Clear();
-        CapabilityInventory.IsExpanded = DependencyReviewDetails.IsExpanded = false;
+        CapabilityInventory.IsExpanded = true;
+        DependencyReviewDetails.IsExpanded = false;
         AdvancedReviewDetails.IsExpanded = ReviewDetails.IsExpanded = OnlineDetails.IsExpanded = ProbeDetails.IsExpanded = false;
         ProbeRows.Children.Clear();
         ProbePanel.Visibility = Visibility.Collapsed;
@@ -687,7 +687,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(14, 4, 0, 6) };
             CapabilityInventoryRows.Children.Add(new Expander {
                 Header = heading, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
-                Style = (Style)FindResource("CapabilityExpander"), Content = list
+                Style = (Style)FindResource("CapabilityExpander"), IsExpanded = false, Content = list
             });
         }
         ShowProbeTools(plan);
@@ -1065,7 +1065,9 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("环境首页应可直接进入确认页。");
         await AdvanceAsync();
         if (_wizard.Step != Step.Review || StepLabel.Text != "2 / 2 · 确认安装" || !_readyToApply ||
-            _shownReview == null || SafeChanges.IsExpanded || CapabilityInventory.IsExpanded || DependencyReviewDetails.IsExpanded)
+            _shownReview == null || SafeChanges.IsExpanded || !CapabilityInventory.IsExpanded ||
+            CapabilityInventoryRows.Children.OfType<Expander>().Any(group => group.IsExpanded) ||
+            DependencyReviewDetails.IsExpanded)
             throw new InvalidOperationException("两步流程未直接进入精简确认页：" + ReportDescription.Text);
         if (_conflictChoices.Values.Any(choice => choice.IsChecked == true))
             throw new InvalidOperationException("不能默认覆盖本地配置。");
@@ -1233,7 +1235,7 @@ public partial class MainWindow : Window
                 ((StackPanel)group.Content).Children.OfType<Border>().Select(card => (Expander)card.Child);
             var cards = groups.SelectMany(Cards).ToArray();
             if (PageTitle.Text != Copy("optionalTitle","可选能力") || cards.Length != _optional.Count ||
-                StepDots.Visibility != Visibility.Collapsed || groups.Any(group => group.IsExpanded) ||
+                StepDots.Visibility != Visibility.Collapsed || groups.Any(group => !group.IsExpanded) ||
                 (OptionalEmpty.Visibility == Visibility.Visible) != (_optional.Count == 0) ||
                 groups.Length != _optional.Keys.Select(x => x.Kind).Distinct().Count() ||
                 cards.Any(card => card.Style != FindResource("CapabilityDetailsArrow") ||

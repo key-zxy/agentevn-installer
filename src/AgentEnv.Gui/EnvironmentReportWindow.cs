@@ -24,7 +24,7 @@ internal sealed class EnvironmentReportWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         FontSize = 14;
-        Background = Brush("Paper");
+        Background = Brush("Surface");
         Foreground = Brush("Ink");
         UseLayoutRounding = true;
 
@@ -32,26 +32,34 @@ internal sealed class EnvironmentReportWindow : Window
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        var heading = new StackPanel { Margin = new Thickness(24, 18, 24, 13) };
+        var heading = new StackPanel();
         heading.Children.Add(Text("环境体检", "TitleText"));
         heading.Children.Add(Text(report.Scope, "Secondary", new(0, 5, 0, 0)));
         heading.Children.Add(Text(root, "IdentifierText", new(0, 4, 0, 0)));
         heading.Children.Add(Text("只检查本地文件、注册与依赖线索；不会写配置或启动 MCP。", "Secondary", new(0, 4, 0, 0)));
-        layout.Children.Add(heading);
+        var headerBar = new Border
+        {
+            Background = Brush("Paper"),
+            BorderBrush = Brush("Hairline"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(24, 16, 24, 14),
+            Child = heading
+        };
+        layout.Children.Add(headerBar);
 
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 0, 5, 0) };
         Grid.SetRow(scroll, 1);
         layout.Children.Add(scroll);
-        var body = new StackPanel { Margin = new Thickness(24, 0, 19, 10) };
+        var body = new StackPanel { Margin = new Thickness(24, 16, 19, 14) };
         scroll.Content = body;
         if (report.Rows.Count == 0) body.Children.Add(Text("没有可核对的部署记录或能力。", "Secondary"));
         foreach (var (status, title, palette) in Groups)
         {
             var rows = report.Rows.Where(r => r.Status == status).ToArray();
             if (rows.Length == 0) continue;
-            var card = new Border { Style = StyleFor("CardShell"), Padding = new Thickness(8, 5, 8, 5),
-                Margin = new Thickness(0, 0, 0, 8) };
+            var card = new Border { Style = StyleFor("CardShell"), Padding = new Thickness(14, 10, 14, 10),
+                Margin = new Thickness(0, 0, 0, 10) };
             if (palette.Length != 0)
             {
                 card.Background = Brush(palette + "Surface");

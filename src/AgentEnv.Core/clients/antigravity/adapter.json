@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "antigravity",
+  "label": "Antigravity",
+  "skillsDir": ".agents/skills",
+  "mcpPath": ".agents/mcp_config.json",
+  "mcpFormat": "json-stdio",
+  "codec": "bundled/antigravity",
+  "order": 3
+}
