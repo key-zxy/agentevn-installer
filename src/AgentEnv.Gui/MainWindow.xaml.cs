@@ -30,18 +30,66 @@ public partial class MainWindow : Window
         {
             CapabilityKind.Spec => new(kind, "Spec · 规范", "项目约定、流程和验收标准",
                 "M3,1 H10 L14,5 V15 H3 Z M10,1 V5 H14 M5,8 H11 M5,11 H11",
-                "#244E7B", "#F1F6FC", "#DFE9F5", count ?? items.Length, items),
+                "#1D4ED8", "#EFF6FF", "#DBEAFE", count ?? items.Length, items),
             CapabilityKind.Skill => new(kind, "Skill · 技能", "让 AI 按既定步骤完成一类工作",
                 "M8,1 L9.8,6.2 L15,8 L9.8,9.8 L8,15 L6.2,9.8 L1,8 L6.2,6.2 Z",
-                "#60437C", "#F7F2FA", "#EDE2F3", count ?? items.Length, items),
+                "#6D28D9", "#F5F3FF", "#E9D5FF", count ?? items.Length, items),
             CapabilityKind.Mcp => new(kind, "MCP · 工具服务", "给 AI 客户端接入可调用的外部工具",
                 "M5,1 V5 M11,1 V5 M3,5 H13 V8 C13,11 10,12 8,12 C6,12 3,11 3,8 Z M8,12 V15",
-                "#285A4C", "#EFF7F3", "#DAEDE3", count ?? items.Length, items),
+                "#047857", "#ECFDF5", "#D1FAE5", count ?? items.Length, items),
             CapabilityKind.Tool => new(kind, "Tool · 项目工具", "项目提供的脚本或 CLI，由使用者另行准备和运行",
                 "M1,3 H15 V13 H1 Z M4,6 L6,8 L4,10 M8,10 H12",
-                "#705021", "#FBF6EB", "#EFE3CA", count ?? items.Length, items),
+                "#B45309", "#FFFBEB", "#FDE68A", count ?? items.Length, items),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
+    }
+    private sealed record InventoryRowItem(string Title, string Id, string Action, string Ink, string Tint, string Outline);
+    private sealed record LogRowItem(string Tag, string Text, string Ink, string TextInk, string BadgeBg, string BadgeBorder, string RowBg);
+
+    private void SetLogLines(IEnumerable<string> lines, bool isError = false)
+    {
+        var items = new List<LogRowItem>();
+        foreach (var raw in lines)
+        {
+            var line = raw?.Trim() ?? "";
+            if (line.Length == 0) continue;
+            if (isError || line.StartsWith("移除 ", StringComparison.Ordinal) || line.StartsWith("删除 ", StringComparison.Ordinal) ||
+                line.Contains("失败", StringComparison.Ordinal) || line.Contains("错误", StringComparison.Ordinal))
+            {
+                var (tag, body) = SplitLog(line, isError ? "错误" : "移除");
+                items.Add(new(tag, body, "#B91C1C", "#991B1B", "#FEF2F2", "#FECACA", "#FFF7F7"));
+            }
+            else if (line.StartsWith("新增 ", StringComparison.Ordinal) || line.StartsWith("恢复 ", StringComparison.Ordinal) ||
+                line.StartsWith("通过", StringComparison.Ordinal))
+            {
+                var (tag, body) = SplitLog(line, "新增");
+                items.Add(new(tag, body, "#047857", "#065F46", "#ECFDF5", "#A7F3D0", "#F4FDF9"));
+            }
+            else if (line.StartsWith("更新 ", StringComparison.Ordinal) || line.StartsWith("修改 ", StringComparison.Ordinal) ||
+                line.StartsWith("保留", StringComparison.Ordinal) || line.StartsWith("跳过", StringComparison.Ordinal) ||
+                line.StartsWith("需手工处理", StringComparison.Ordinal))
+            {
+                var (tag, body) = SplitLog(line, "更新");
+                items.Add(new(tag, body, "#B45309", "#92400E", "#FFFBEB", "#FDE68A", "#FFFDF4"));
+            }
+            else
+            {
+                items.Add(new("信息", line, "#475569", "#334155", "#F1F5F9", "#E2E8F0", "Transparent"));
+            }
+        }
+        LogRows.ItemsSource = items;
+    }
+
+    private static (string Tag, string Body) SplitLog(string line, string fallback)
+    {
+        foreach (var prefix in new[] { "新增", "更新", "修改", "移除", "删除", "恢复", "保留", "跳过" })
+        {
+            if (line.StartsWith(prefix + " ", StringComparison.Ordinal))
+                return (prefix, line[(prefix.Length + 1)..].TrimStart());
+        }
+        if (line.StartsWith("需手工处理：", StringComparison.Ordinal))
+            return ("提示", line["需手工处理：".Length..].TrimStart());
+        return (fallback, line);
     }
     private Capability[] _common = Array.Empty<Capability>();
     private Capability[] _domain = Array.Empty<Capability>();
@@ -374,27 +422,38 @@ public partial class MainWindow : Window
             foreach (var section in GroupCapabilities(info.Optional.Select(item => item.Card).ToArray(), compact: true))
             {
                 var cards = info.Optional.Where(item => item.Card.Kind == section.Kind);
+                var groupBlock = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Tag = section.Kind };
+                groupBlock.Children.Add(new ContentControl {
+                    Content = section, ContentTemplate = (DataTemplate)FindResource("FlatCategoryHeader"),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false
+                });
                 var choices = new StackPanel();
-                var expander = new Expander {
-                    Header = section, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
-                    Style = (Style)FindResource("CapabilityExpander"), IsExpanded = true, Content = choices
-                };
-                System.Windows.Automation.AutomationProperties.SetName(expander, section.Title);
-                SkillsPanel.Children.Add(expander);
+                groupBlock.Children.Add(choices);
+                SkillsPanel.Children.Add(groupBlock);
                 foreach (var option in cards)
                 {
                     var (id, card) = option;
                     var row = new StackPanel();
-                    row.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                    var titleLine = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+                    titleLine.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.SemiBold, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+                    titleLine.Children.Add(new Border {
+                        Background = (System.Windows.Media.Brush)FindResource("Paper"),
+                        BorderBrush = (System.Windows.Media.Brush)FindResource("Hairline"),
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock { Text = card.OriginalName ?? id, FontFamily = (System.Windows.Media.FontFamily)FindResource("MonoFont"),
+                            Foreground = (System.Windows.Media.Brush)FindResource("InkMuted"), FontSize = 10.5 }
+                    });
+                    row.Children.Add(titleLine);
                     row.Children.Add(new TextBlock { Text = card.Description, Style = (Style)FindResource("Secondary"),
-                        FontSize = 12, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-                    var detailContent = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+                        FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
+                    var detailContent = new StackPanel { Margin = new Thickness(28, 4, 6, 2) };
                     detailContent.Children.Add(new TextBlock { Text = card.OriginalName ?? id,
-                        Style = (Style)FindResource("IdentifierText"), TextWrapping = TextWrapping.Wrap });
+                        Style = (Style)FindResource("IdentifierText"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed });
                     detailContent.Children.Add(new ContentControl { Content = card,
                         ContentTemplate = (DataTemplate)FindResource("CapabilityAccessories"),
                         HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false });
-                    detailContent.Margin = new Thickness(32, 4, 7, 0);
+                    var hasExtra = (card.Dependencies is { Length: > 0 }) || card.SetupDescription != null;
                     var remembered = card.Kind switch
                     {
                         CapabilityKind.Tool => _previous.OptionalTools,
@@ -405,11 +464,14 @@ public partial class MainWindow : Window
                         (card.Kind == CapabilityKind.Skill && selectedClients.Any(client => catalog.InstalledSkills.Contains((client, id))));
                     var box = new CheckBox { Content = row, IsChecked = existing,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
-                    var details = new Expander { Header = box, Content = detailContent, Tag = id,
+                    var details = new Expander { Header = box, Content = detailContent, Tag = hasExtra ? id : null,
                         Style = (Style)FindResource("CapabilityDetailsArrow") };
                     System.Windows.Automation.AutomationProperties.SetName(details, $"展开或收起 {card.Title} 的详情");
-                    choices.Children.Add(new Border { Style = (Style)FindResource("CardShell"),
-                        Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(7, 5, 7, 6), Child = details });
+                    choices.Children.Add(new Border {
+                        Background = (System.Windows.Media.Brush)FindResource("SubSurface"),
+                        BorderBrush = (System.Windows.Media.Brush)FindResource("Hairline"),
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
+                        Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(8, 5, 8, 6), Child = details });
                     System.Windows.Automation.AutomationProperties.SetName(box, card.Title);
                     System.Windows.Automation.AutomationProperties.SetHelpText(box, $"{id}。{card.Description}");
                     box.Checked += Changed;
@@ -430,8 +492,6 @@ public partial class MainWindow : Window
     private void ShowStep(Step number)
     {
         _wizard.Step = number;
-        if (number == Step.Client) ClientOptions.IsExpanded = true;
-        if (number == Step.Optional) CustomOptions.IsExpanded = true;
         Status.Text = "";
         Render();
         BodyScroll.ScrollToTop();
@@ -445,28 +505,21 @@ public partial class MainWindow : Window
             Step.Result => _wizard.IsBusy ? "安装中" : "安装结果",
             _ => Steps[(int)_wizard.Step]
         };
-        var current = (int)_wizard.Step;
+        UpdateHeaderStepper();
         StepDots.Visibility = Visibility.Collapsed;
-        StepDots.ItemsSource = Steps.Select((label, i) => new {
-            Label = label,
-            Marker = i < current ? "✓" : (i + 1).ToString(),
-            Fill = FindResource(i == current ? "Accent" : i < current ? "SelectedSurface" : "HoverSurface"),
-            NumberInk = FindResource(i == current ? "Paper" : i < current ? "Accent" : "InkMuted"),
-            LabelInk = FindResource(i == current ? "Accent" : "InkMuted"),
-            Line = FindResource(i <= current ? "Accent" : "Hairline")
-        }).ToArray();
         ConfigurePage.Visibility = _wizard.Step < Step.Review ? Visibility.Visible : Visibility.Collapsed;
         RolePage.Visibility = _wizard.Step == Step.Role ? Visibility.Visible : Visibility.Collapsed;
+        RoleDetailsCard.Visibility = _wizard.Step == Step.Role ? Visibility.Visible : Visibility.Collapsed;
         ClientOptionsCard.Visibility = _wizard.Step is Step.Role or Step.Client && _clientReady ? Visibility.Visible : Visibility.Collapsed;
         ClientPage.Visibility = ClientOptionsCard.Visibility;
         CorePage.Visibility = _wizard.Step is Step.Common or Step.Domain ? Visibility.Visible : Visibility.Collapsed;
         CustomOptionsCard.Visibility = (_wizard.Step == Step.Role && _optional.Count > 0) || _wizard.Step == Step.Optional
             ? Visibility.Visible : Visibility.Collapsed;
         SkillPage.Visibility = CustomOptionsCard.Visibility;
-        ClientOptions.IsEnabled = CustomOptions.IsEnabled = !_wizard.IsBusy && SourceTabMatches;
+        ClientPage.IsEnabled = SkillPage.IsEnabled = !_wizard.IsBusy && SourceTabMatches;
         ReportPage.Visibility = _wizard.Step >= Step.Review ? Visibility.Visible : Visibility.Collapsed;
         AdvancedReview.Visibility = _wizard.Step == Step.Review ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedReviewDetails.Header = _shownReview?.OnlineMcp.Count > 0 ? "部署详情 · 含在线 MCP" : "部署详情";
+        AdvancedReviewDetails.Header = "部署详情";
         var capabilities = _wizard.Step == Step.Common ? _common : _domain;
         var sections = _wizard.Step == Step.Common ? _commonSections : _domainSections;
         if (!ReferenceEquals(CoreCapabilities.ItemsSource, sections)) CoreCapabilities.ItemsSource = sections;
@@ -520,8 +573,8 @@ public partial class MainWindow : Window
         var selected = SelectedTools();
         ClientCount.Text = selected.Length == 0 ? "请至少选一个" : $"已选 {selected.Length} 个";
         var clientNames = string.Join("、", selected.Select(id => _adapters[id].Label));
-        ClientOptions.Header = selected.Length == 0 ? "AI 客户端 · 请至少选一个" : $"AI 客户端 · {clientNames}";
-        CustomOptions.Header = $"自定义可选能力 · 已选 {_optional.Values.Count(x => x.Box.IsChecked == true)} 项";
+        ClientOptionsHeader.Text = selected.Length == 0 ? "AI 客户端" : $"AI 客户端 · {clientNames}";
+        CustomOptionsHeader.Text = "可选能力";
         OptionalSummary.Visibility = OptionalNote.Visibility = _optional.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         OptionalEmpty.Visibility = _optional.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SkillCount.Text = $"已选 {_optional.Count(s => s.Value.Box.IsChecked == true)} / {_optional.Count} 项";
@@ -545,7 +598,7 @@ public partial class MainWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         McpOverridePanel.Visibility = _wizard.Step == Step.Review && _mcpChoices.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
-        OnlineNotice.Visibility = _wizard.Step == Step.Review && _shownReview?.OnlineMcp.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        OnlineNotice.Visibility = Visibility.Collapsed;
         SafeArea.Visibility = _wizard.Step == Step.Review && SafeRows.HasItems ? Visibility.Visible : Visibility.Collapsed;
         NoReviewChanges.Visibility = _wizard.Step == Step.Review && _shownReview is { } reviewState &&
             !SafeRows.HasItems && InventoryGroups.Children.Count == 0 && reviewState.Conflicts.Count == 0 &&
@@ -557,7 +610,8 @@ public partial class MainWindow : Window
         LogCard.Visibility = _wizard.Step == Step.Result || (_wizard.Step == Step.Review && !_readyToApply && !_wizard.IsBusy)
             ? Visibility.Visible : Visibility.Collapsed;
         CopyButton.Visibility = _wizard.Step == Step.Result && !_wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
-        Progress.Visibility = _wizard.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        ProgressCard.Visibility = _wizard.IsBusy && _wizard.Step >= Step.Review ? Visibility.Visible : Visibility.Collapsed;
+        Progress.Visibility = ProgressCard.Visibility;
         NextButton.Content = _wizard.Step switch {
             Step.Role or Step.Optional => "检查并继续", Step.Review when _wizard.IsBusy => "检查中",
             Step.Review when McpChoicesChanged() => "检查所选 MCP 替换",
@@ -581,11 +635,10 @@ public partial class MainWindow : Window
     {
         var show = _wizard.Step == Step.Result;
         ResultBadge.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        ResultNextPanel.Visibility = ResultDiagnosticsPanel.Visibility = show && _resultOutcome != DeploymentOutcome.Running
+        ResultNextPanel.Visibility = show && _resultOutcome != DeploymentOutcome.Running
             ? Visibility.Visible : Visibility.Collapsed;
-        McpHealthButton.Visibility = show && (_resultOutcome is DeploymentOutcome.Complete or DeploymentOutcome.Attention) &&
-            _plan?.Checked?.Inventory.Any(item => item.Kind == CapabilityKind.Mcp) == true
-            ? Visibility.Visible : Visibility.Collapsed;
+        ResultDiagnosticsPanel.Visibility = Visibility.Collapsed;
+        McpHealthButton.Visibility = Visibility.Collapsed;
         if (!show) return;
         var (badge, bg, ink, title) = _resultOutcome switch
         {
@@ -646,9 +699,7 @@ public partial class MainWindow : Window
         _shownReview = plan;
         InventoryGroups.Children.Clear();
         CapabilityInventoryRows.Children.Clear();
-        CapabilityInventory.IsExpanded = true;
-        DependencyReviewDetails.IsExpanded = false;
-        AdvancedReviewDetails.IsExpanded = ReviewDetails.IsExpanded = OnlineDetails.IsExpanded = ProbeDetails.IsExpanded = false;
+        AdvancedReviewDetails.IsExpanded = false;
         ProbeRows.Children.Clear();
         ProbePanel.Visibility = Visibility.Collapsed;
 
@@ -676,15 +727,19 @@ public partial class MainWindow : Window
             McpOverrideRows.Children.Add(checkbox);
         }
         ConflictRows.Children.Clear();
-        SafeChanges.IsExpanded = false;
         SafeRows.ItemsSource = null;
         ShowManual(Array.Empty<ManualIssue>(), false);
         if (plan == null) { Render(); return; }
         foreach (var group in plan.Inventory.GroupBy(item => item.Kind).OrderBy(group => group.Key))
         {
             var heading = CapabilitySection.Create(group.Key, Array.Empty<Capability>(), group.Count());
-            var list = new ItemsControl { ItemsSource = group.Select(item => item.Title).ToArray(),
-                Margin = new Thickness(14, 4, 0, 6) };
+            var rows = group.Select(item => new InventoryRowItem(
+                item.Title, item.Id, item.Action, heading.Ink, heading.Tint, heading.Outline)).ToArray();
+            var list = new ItemsControl {
+                ItemsSource = rows,
+                ItemTemplate = (DataTemplate)FindResource("InventoryItemRow"),
+                Margin = new Thickness(0, 2, 0, 4)
+            };
             CapabilityInventoryRows.Children.Add(new Expander {
                 Header = heading, HeaderTemplate = (DataTemplate)FindResource("CapabilityHeading"),
                 Style = (Style)FindResource("CapabilityExpander"), IsExpanded = false, Content = list
@@ -693,11 +748,21 @@ public partial class MainWindow : Window
         ShowProbeTools(plan);
         ShowInventory(plan);
         var conflictPaths = plan.Conflicts.Select(x => x.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static int ActionRank(string action) => action switch { "新增" => 0, "更新" => 1, "移除" => 2, _ => 3 };
         var safe = plan.Edits.Where(x => x.Relative != PortableEngine.StatePath && !conflictPaths.Contains(x.Relative))
             .Select(x => new ReviewChange(x.Before == null ? "新增" : x.After == null ? "移除" : "更新", x.Relative))
-            .Concat(plan.Recoveries.Select(message => new ReviewChange("恢复", message))).ToArray();
-        SafeChanges.Header = $"文件与配置改动 · {safe.Length} 项";
-        SafeChanges.IsExpanded = false;
+            .Concat(plan.Recoveries.Select(message => new ReviewChange("恢复", message)))
+            .OrderBy(x => ActionRank(x.Action))
+            .ThenBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var added = safe.Count(x => x.Action == "新增");
+        var updated = safe.Count(x => x.Action == "更新");
+        var removed = safe.Count(x => x.Action == "移除");
+        var parts = new List<string>();
+        if (added > 0) parts.Add($"新增 {added}");
+        if (updated > 0) parts.Add($"更新 {updated}");
+        if (removed > 0) parts.Add($"移除 {removed}");
+        SafeChangesTitle.Text = parts.Count > 0 ? $"差异文件（{string.Join(" · ", parts)}）" : $"差异文件 · {safe.Length} 项";
         SafeRows.ItemsSource = safe;
         foreach (var edit in plan.Conflicts)
         {
@@ -913,12 +978,14 @@ public partial class MainWindow : Window
         _resultOutcome = DeploymentOutcome.Running;
         _appliedChanges = _resultFollowups = 0;
         _resultError = null;
-        ResultDiagnostics.IsExpanded = ResultSetupDetails.IsExpanded = false;
         McpHealthText.Text = "";
+        McpHealthText.Visibility = Visibility.Collapsed;
         ReportTitle.Text = apply ? "正在部署项目环境" : "检查部署计划";
         ReportDescription.Text = apply ? "正在按已选范围写入；未选覆盖的文件保持原样。" : "检查配置和文件；会区分可直接部署、需要决定和需手工处理。";
-        LogBox.Clear();
+        LogRows.ItemsSource = null;
         LogExpander.IsExpanded = false;
+        if (!apply) SetProgress("正在分析环境包并检查本地变更…", percent: null, detail: "只读检查，不会修改任何项目文件。", phase: 0);
+        else SetProgress("正在校验部署计划…", percent: 15, detail: $"目标项目：{plan.Root}", phase: 1);
         Render();
         try
         {
@@ -935,13 +1002,22 @@ public partial class MainWindow : Window
             {
                 var snapshot = plan.Checked ?? throw new InvalidOperationException("找不到已确认计划。");
                 var planId = _previewPlanId ?? throw new InvalidOperationException("缺少已确认的计划 ID，请重新检查。");
+                var changeTotal = snapshot.SafeFileCount + snapshot.Recoveries.Count + approved.Length;
+                SetProgress("正在写入规则、技能与客户端配置…", percent: 38,
+                    detail: changeTotal > 0 ? $"正在应用 {changeTotal} 项配置与文件变更…" : "正在校验并记录本地部署状态…", phase: 2);
                 var result = await CliBridge.ApplyAsync(plan, planId, approved);
                 lines.AddRange(result.Log);
                 _attemptedSetups = AutomaticSetups(snapshot);
                 if (_attemptedSetups.Length > 0)
                 {
+                    SetProgress($"配置写入完成，准备初始化 {_attemptedSetups.Length} 个工具…", percent: 65,
+                        detail: string.Join("、", _attemptedSetups.Select(s => s.Label)), phase: 3);
                     Render();
                     await RunToolSetups(plan.Root, _attemptedSetups);
+                }
+                else
+                {
+                    SetProgress("正在完成部署校验与状态记录…", percent: 95, detail: "即将完成。", phase: 3);
                 }
                 var selected = approved.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var kept = snapshot.Conflicts.Where(x => !selected.Contains(x.Relative))
@@ -951,9 +1027,10 @@ public partial class MainWindow : Window
                 ShowManual(followups, true);
                 _appliedChanges = snapshot.SafeFileCount + snapshot.Recoveries.Count + selected.Count;
                 _resultFollowups = followups.Length;
+                SetProgress("部署完成", percent: 100, detail: null, phase: 4);
                 UpdateSetupResultTitle();
             }
-            LogBox.Text = string.Join(Environment.NewLine, lines);
+            SetLogLines(lines);
         }
         catch (Exception ex)
         {
@@ -965,7 +1042,7 @@ public partial class MainWindow : Window
                 _resultError = ex.Message;
             }
             LogExpander.IsExpanded = !apply;
-            LogBox.Text = ex.Message;
+            SetLogLines(new[] { ex.Message }, isError: true);
             Status.Text = "有问题，请先处理";
         }
         finally { _wizard.IsBusy = false; Render(); }
@@ -975,8 +1052,12 @@ public partial class MainWindow : Window
     {
         var done = new List<string>();
         var failed = new List<ToolSetupPlan>();
-        foreach (var step in steps)
+        for (var i = 0; i < steps.Length; i++)
         {
+            var step = steps[i];
+            var pct = 65.0 + 30.0 * i / Math.Max(1, steps.Length);
+            SetProgress($"正在初始化工具：{step.Label}（{i + 1} / {steps.Length}）", percent: pct,
+                detail: step.Description ?? "执行工具初始化脚本中…", phase: 3);
             ToolSetupStatus.Text = string.Join(Environment.NewLine, done.Append($"正在初始化 {step.Label}……"));
             try
             {
@@ -994,14 +1075,157 @@ public partial class MainWindow : Window
         ToolSetupStatus.Text = string.Join(Environment.NewLine, done);
     }
 
+    private void UpdateHeaderStepper()
+    {
+        var accent = (System.Windows.Media.Brush)FindResource("Accent");
+        var soft = (System.Windows.Media.Brush)FindResource("SelectedSurface");
+        var idleBg = (System.Windows.Media.Brush)FindResource("HoverSurface");
+        var paper = (System.Windows.Media.Brush)FindResource("Paper");
+        var ink = (System.Windows.Media.Brush)FindResource("Ink");
+        var muted = (System.Windows.Media.Brush)FindResource("InkMuted");
+        var lineIdle = (System.Windows.Media.Brush)FindResource("Hairline");
+
+        void Paint(Border dot, TextBlock num, TextBlock label, string index, int state)
+        {
+            // state: 0 = pending, 1 = current, 2 = done, 3 = success, 4 = caution, 5 = failed
+            dot.Background = state switch
+            {
+                1 => accent,
+                2 => soft,
+                3 => (System.Windows.Media.Brush)FindResource("SuccessInk"),
+                4 => (System.Windows.Media.Brush)FindResource("CautionInk"),
+                5 => (System.Windows.Media.Brush)FindResource("DangerInk"),
+                _ => idleBg
+            };
+            num.Text = state is 2 or 3 ? "✓" : state == 4 ? "!" : state == 5 ? "×" : index;
+            num.Foreground = state is 1 or 3 or 4 or 5 ? paper : state == 2 ? accent : muted;
+            label.Foreground = state is 1 or 2 or 3 or 4 or 5 ? ink : muted;
+            label.FontWeight = state is 1 or 3 or 4 or 5 ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        if (_wizard.Step < Step.Review)
+        {
+            Paint(NavStep1Dot, NavStep1Num, NavStep1Text, "1", 1);
+            Paint(NavStep2Dot, NavStep2Num, NavStep2Text, "2", 0);
+            Paint(NavStep3Dot, NavStep3Num, NavStep3Text, "3", 0);
+            NavLine1.Background = NavLine2.Background = lineIdle;
+        }
+        else if (_wizard.Step == Step.Review)
+        {
+            Paint(NavStep1Dot, NavStep1Num, NavStep1Text, "1", 2);
+            Paint(NavStep2Dot, NavStep2Num, NavStep2Text, "2", 1);
+            Paint(NavStep3Dot, NavStep3Num, NavStep3Text, "3", 0);
+            NavLine1.Background = accent;
+            NavLine2.Background = lineIdle;
+        }
+        else
+        {
+            Paint(NavStep1Dot, NavStep1Num, NavStep1Text, "1", 2);
+            Paint(NavStep2Dot, NavStep2Num, NavStep2Text, "2", 2);
+            var step3State = _wizard.IsBusy ? 1 : _resultOutcome switch
+            {
+                DeploymentOutcome.Complete => 3,
+                DeploymentOutcome.Attention => 4,
+                DeploymentOutcome.Failed => 5,
+                _ => 1
+            };
+            Paint(NavStep3Dot, NavStep3Num, NavStep3Text, "3", step3State);
+            NavLine1.Background = NavLine2.Background = accent;
+        }
+    }
+
+    private void SetProgress(string stage, double? percent, string? detail, int phase)
+    {
+        ProgressStageText.Text = stage;
+        ProgressDetailText.Text = detail ?? "";
+        ProgressDetailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        if (percent is { } value)
+        {
+            var clamped = Math.Clamp(value, 0, 100);
+            Progress.IsIndeterminate = false;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty,
+                    new DoubleAnimation(clamped, new Duration(TimeSpan.FromMilliseconds(240)))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            else
+            {
+                Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+                Progress.Value = clamped;
+            }
+            ProgressPercentText.Text = $"{(int)Math.Round(clamped)}%";
+        }
+        else
+        {
+            Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+            Progress.IsIndeterminate = true;
+            ProgressPercentText.Text = "进行中";
+        }
+        ProgressPhases.Visibility = phase > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (phase <= 0) return;
+
+        var accent = (System.Windows.Media.Brush)FindResource("Accent");
+        var soft = (System.Windows.Media.Brush)FindResource("SelectedSurface");
+        var idleBg = (System.Windows.Media.Brush)FindResource("HoverSurface");
+        var paper = (System.Windows.Media.Brush)FindResource("Paper");
+        var ink = (System.Windows.Media.Brush)FindResource("Ink");
+        var muted = (System.Windows.Media.Brush)FindResource("InkMuted");
+
+        void PaintPhase(Border dot, TextBlock icon, TextBlock label, int order)
+        {
+            if (phase > order)
+            {
+                dot.Background = soft;
+                icon.Text = "✓";
+                icon.Foreground = accent;
+                label.Foreground = ink;
+                label.FontWeight = FontWeights.Normal;
+            }
+            else if (phase == order)
+            {
+                dot.Background = accent;
+                icon.Text = order.ToString();
+                icon.Foreground = paper;
+                label.Foreground = ink;
+                label.FontWeight = FontWeights.SemiBold;
+            }
+            else
+            {
+                dot.Background = idleBg;
+                icon.Text = order.ToString();
+                icon.Foreground = muted;
+                label.Foreground = muted;
+                label.FontWeight = FontWeights.Normal;
+            }
+        }
+        PaintPhase(Phase1Dot, Phase1Icon, Phase1Label, 1);
+        PaintPhase(Phase2Dot, Phase2Icon, Phase2Label, 2);
+        PaintPhase(Phase3Dot, Phase3Icon, Phase3Label, 3);
+    }
+
+    internal void ShowProgressPageForPreview()
+    {
+        _wizard.IsBusy = true;
+        _resultOutcome = DeploymentOutcome.Running;
+        ShowStep(Step.Result);
+        ReportTitle.Text = "正在部署项目环境";
+        ReportDescription.Text = "正在按已选范围写入；未选覆盖的文件保持原样。";
+        SetProgress("正在写入规则、技能与客户端配置…", percent: 62, detail: "正在同步 Skill 与客户端 MCP 配置（6 / 10）", phase: 2);
+        Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+        Progress.Value = 62;
+        Render();
+        UpdateLayout();
+        _wizard.IsBusy = false;
+    }
+
     private void UpdateSetupResultTitle()
     {
         _resultOutcome = _partialResult || _failedSetups.Length > 0
             ? DeploymentOutcome.Attention : DeploymentOutcome.Complete;
-        ResultSetupDetails.Header = _failedSetups.Length > 0
+        ResultSetupTitle.Text = _failedSetups.Length > 0
             ? $"工具初始化 · {_failedSetups.Length} 项需要重试"
-            : "工具初始化详情";
-        ResultSetupDetails.IsExpanded = _failedSetups.Length > 0;
+            : "工具初始化";
         Status.Text = "";
     }
 
@@ -1009,6 +1233,8 @@ public partial class MainWindow : Window
     {
         if (_plan == null || _wizard.IsBusy || _failedSetups.Length == 0) return;
         _wizard.IsBusy = true;
+        SetProgress($"正在重试 {_failedSetups.Length} 项工具初始化…", percent: 25,
+            detail: string.Join("、", _failedSetups.Select(s => s.Label)), phase: 3);
         Render();
         try
         {
@@ -1024,6 +1250,8 @@ public partial class MainWindow : Window
         _wizard.IsBusy = true;
         McpHealthButton.IsEnabled = false;
         McpHealthText.Text = "正在验证 MCP 握手和工具列表……";
+        McpHealthText.Visibility = Visibility.Visible;
+        SetProgress("正在验证 MCP 服务连通性…", percent: null, detail: "检查握手与工具列表，不会修改客户端配置。", phase: 0);
         Render();
         try
         {
@@ -1054,20 +1282,19 @@ public partial class MainWindow : Window
     internal void ShowClientPageForPreview()
     {
         ShowStep(Step.Client);
-        ClientOptions.IsExpanded = true;
     }
 
     internal async Task VerifyTwoStepAsync()
     {
         ShowStep(Step.Role);
-        if (StepLabel.Text != "1 / 2 · 选择环境" || ClientOptions.IsExpanded || CustomOptions.IsExpanded ||
+        if (StepLabel.Text != "1 / 2 · 选择环境" || !ClientPage.IsVisible ||
             !NextButton.IsEnabled || _wizard.Role == null)
-            throw new InvalidOperationException("环境首页应可直接进入确认页。");
+            throw new InvalidOperationException("环境首页应直接展示 AI 客户端并可直接进入确认页。");
         await AdvanceAsync();
         if (_wizard.Step != Step.Review || StepLabel.Text != "2 / 2 · 确认安装" || !_readyToApply ||
-            _shownReview == null || SafeChanges.IsExpanded || !CapabilityInventory.IsExpanded ||
+            _shownReview == null || !CapabilityInventoryCard.IsVisible ||
             CapabilityInventoryRows.Children.OfType<Expander>().Any(group => group.IsExpanded) ||
-            DependencyReviewDetails.IsExpanded)
+            AdvancedReviewDetails.IsExpanded)
             throw new InvalidOperationException("两步流程未直接进入精简确认页：" + ReportDescription.Text);
         if (_conflictChoices.Values.Any(choice => choice.IsChecked == true))
             throw new InvalidOperationException("不能默认覆盖本地配置。");
@@ -1086,10 +1313,8 @@ public partial class MainWindow : Window
     internal void ShowOptionalPageForPreview(bool expand)
     {
         ShowStep(Step.Optional);
-        CustomOptions.IsExpanded = true;
-        if (expand && SkillsPanel.Children.OfType<Expander>().FirstOrDefault() is { } group)
+        if (expand && _optional.Count > 0)
         {
-            group.IsExpanded = true;
             var (box, _) = _optional.Values.First();
             box.IsChecked = true;
         }
@@ -1230,12 +1455,12 @@ public partial class MainWindow : Window
             VerifyCoreGroupFolding();
             ShowStep(Step.Optional);
             UpdateLayout();
-            var groups = SkillsPanel.Children.OfType<Expander>().ToArray();
-            static IEnumerable<Expander> Cards(Expander group) =>
-                ((StackPanel)group.Content).Children.OfType<Border>().Select(card => (Expander)card.Child);
+            var groups = SkillsPanel.Children.OfType<StackPanel>().ToArray();
+            static IEnumerable<Expander> Cards(StackPanel group) =>
+                ((StackPanel)group.Children[1]).Children.OfType<Border>().Select(card => (Expander)card.Child);
             var cards = groups.SelectMany(Cards).ToArray();
             if (PageTitle.Text != Copy("optionalTitle","可选能力") || cards.Length != _optional.Count ||
-                StepDots.Visibility != Visibility.Collapsed || groups.Any(group => !group.IsExpanded) ||
+                StepDots.Visibility != Visibility.Collapsed ||
                 (OptionalEmpty.Visibility == Visibility.Visible) != (_optional.Count == 0) ||
                 groups.Length != _optional.Keys.Select(x => x.Kind).Distinct().Count() ||
                 cards.Any(card => card.Style != FindResource("CapabilityDetailsArrow") ||
@@ -1254,9 +1479,8 @@ public partial class MainWindow : Window
                 option.IsChecked = true;
                 if (SkillCount.Text == unselectedText)
                     throw new InvalidOperationException("勾选后可选能力数量未更新。");
-                VerifyGroupToggle(group);
                 details.IsExpanded = true;
-                if (option.IsChecked != true) throw new InvalidOperationException("展开技术详情或折叠分组丢失勾选状态。");
+                if (option.IsChecked != true) throw new InvalidOperationException("展开技术详情丢失勾选状态。");
                 details.IsExpanded = false;
                 option.IsChecked = previous;
             }
@@ -1391,13 +1615,13 @@ public partial class MainWindow : Window
     {
         ShowResultPageForPreview("complete");
         if (ReportTitle.Text != "部署完成" || !ReportDescription.Text.Contains("已处理 6 项") ||
-            !ResultNextHint.Text.Contains("重新打开") || ResultDiagnostics.IsExpanded || ResultSetupDetails.IsExpanded ||
+            !ResultNextHint.Text.Contains("重新打开") || ResultDiagnosticsPanel.IsVisible || !ToolSetupPanel.IsVisible ||
             ManualArea.IsVisible || NextButton.Content as string != "关闭")
             throw new InvalidOperationException("完整部署的结果页状态不正确。");
         ShowResultPageForPreview("partial");
         if (ReportTitle.Text != "部分部署完成" || !ReportDescription.Text.Contains("保留或跳过 1 项") ||
             !ReportDescription.Text.Contains("1 个工具未初始化") || !RetryToolSetupButton.IsVisible ||
-            !ResultSetupDetails.IsExpanded || !ManualArea.IsVisible)
+            !ToolSetupPanel.IsVisible || !ManualArea.IsVisible)
             throw new InvalidOperationException("部分部署时应列出跳过项和可重试的工具。");
         _failedSetups = [];
         UpdateSetupResultTitle();
@@ -1456,7 +1680,7 @@ public partial class MainWindow : Window
         var edit = PrepareReviewFixture(conflicts: true);
         var checkedPlan = _shownReview!;
         var report = (StackPanel)ConflictArea.Parent;
-        if (StepDots.Visibility != Visibility.Collapsed || AdvancedReviewDetails.IsExpanded || ReviewDetails.IsExpanded || OnlineDetails.IsExpanded ||
+        if (StepDots.Visibility != Visibility.Collapsed || AdvancedReviewDetails.IsExpanded ||
             report.Children.IndexOf(ConflictArea) >= report.Children.IndexOf(AdvancedReview) ||
             report.Children.IndexOf(InventoryPanel) != report.Children.Count - 1)
             throw new InvalidOperationException("确认页应优先展示冲突，依赖排在最后。");
@@ -1465,9 +1689,8 @@ public partial class MainWindow : Window
             InventoryGroups.Children.Count != 1 || dependencyRow.Children.OfType<CheckBox>().Any() ||
             !dependencyRow.Children.OfType<TextBlock>().Any(x => x.Text.Contains("当前 3.9.0 → 安装后 3.13.17")))
             throw new InvalidOperationException("确认页环境区只应列出需要安装的依赖。");
-        if (OnlineNotice.Visibility != Visibility.Visible || !OnlineEntries.Items.Cast<string>().Any(entry =>
-            entry.Contains("https://example.test/mcp", StringComparison.Ordinal) && entry.Contains("TEAM_MCP_AUTH", StringComparison.Ordinal)))
-            throw new InvalidOperationException("在线 MCP 的地址和凭据变量名没有展示在确认页。");
+        if (OnlineNotice.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("部署详情不应展示在线 MCP 提示卡片。");
         var card = (StackPanel)((Border)ConflictRows.Children[0]).Child;
         var detail = (Expander)card.Children[1];
         detail.IsExpanded = true;

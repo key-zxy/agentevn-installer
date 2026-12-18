@@ -35,10 +35,11 @@ public partial class App : Application
                 var optionalPreview = optionalExpanded || e.Args.Contains("--snapshot-optional-page");
                 var conflictPreview = e.Args.Contains("--snapshot-review-conflict");
                 var reviewPreview = conflictPreview || e.Args.Contains("--snapshot-review-page");
+                var progressPreview = e.Args.Contains("--snapshot-progress-page");
                 var resultState = e.Args.Contains("--snapshot-result-failed") ? "failed" :
                     e.Args.Contains("--snapshot-result-partial") ? "partial" :
                     e.Args.Contains("--snapshot-result-page") ? "complete" : null;
-                if ((clientPreview || commonPreview || domainPreview || optionalPreview || reviewPreview || resultState != null || e.Args.Contains("--snapshot-role-page")) && window.Content is FrameworkElement page)
+                if ((clientPreview || commonPreview || domainPreview || optionalPreview || reviewPreview || progressPreview || resultState != null || e.Args.Contains("--snapshot-role-page")) && window.Content is FrameworkElement page)
                 {
                     if (clientPreview) window.ShowClientPageForPreview();
                     if (dependencyPreview) window.ShowDependencyCardForPreview();
@@ -46,6 +47,7 @@ public partial class App : Application
                     if (domainPreview) window.ShowDomainPageForPreview(domainAlternate);
                     if (optionalPreview) window.ShowOptionalPageForPreview(optionalExpanded);
                     if (reviewPreview) window.ShowReviewPageForPreview(conflictPreview);
+                    if (progressPreview) window.ShowProgressPageForPreview();
                     if (resultState != null) window.ShowResultPageForPreview(resultState);
                     window.UpdateLayout();
                     var image = new System.Windows.Media.Imaging.RenderTargetBitmap(
@@ -54,14 +56,14 @@ public partial class App : Application
                     image.Render(page);
                     var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                     png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
-                    using var file = File.Create(Path.Combine(AppContext.BaseDirectory, resultState != null ? $"result-{resultState}.png" : conflictPreview ? "review-conflict.png" : reviewPreview ? "review-page.png" : optionalExpanded ? "optional-expanded.png" : optionalPreview ? "optional-page.png" : domainAlternate ? "domain-alternate.png" : domainPreview ? "domain-page.png" : dependencyPreview ? "dependency-card.png" : commonExpanded ? "common-expanded.png" : commonPreview ? "common-page.png" : clientPreview ? "client-page.png" : "role-page.png"));
+                    using var file = File.Create(Path.Combine(AppContext.BaseDirectory, progressPreview ? "progress-page.png" : resultState != null ? $"result-{resultState}.png" : conflictPreview ? "review-conflict.png" : reviewPreview ? "review-page.png" : optionalExpanded ? "optional-expanded.png" : optionalPreview ? "optional-page.png" : domainAlternate ? "domain-alternate.png" : domainPreview ? "domain-page.png" : dependencyPreview ? "dependency-card.png" : commonExpanded ? "common-expanded.png" : commonPreview ? "common-page.png" : clientPreview ? "client-page.png" : "role-page.png"));
                     png.Save(file);
                 }
                 var local = Array.IndexOf(e.Args, "--expect-local-agent");
                 var countAt = Array.IndexOf(e.Args, "--expect-bundled-count");
                 var expectedCount = countAt >= 0 && countAt + 1 < e.Args.Length &&
                     int.TryParse(e.Args[countAt+1], out var n) ? n : (int?)null;
-                if (!e.Args.Contains("--exercise-two-step") && !clientPreview && !commonPreview && !domainPreview && !optionalPreview && !reviewPreview && resultState == null) window.VerifyCapabilityLayout(local >= 0 && local + 1 < e.Args.Length ? e.Args[local+1] : null, expectedCount);
+                if (!e.Args.Contains("--exercise-two-step") && !clientPreview && !commonPreview && !domainPreview && !optionalPreview && !reviewPreview && !progressPreview && resultState == null) window.VerifyCapabilityLayout(local >= 0 && local + 1 < e.Args.Length ? e.Args[local+1] : null, expectedCount);
                 if (e.Args.Contains("--exercise-two-step")) await window.VerifyTwoStepAsync();
                 if (e.Args.Contains("--exercise-cli")) await window.VerifyCliBridgeAsync();
                 window.Close();

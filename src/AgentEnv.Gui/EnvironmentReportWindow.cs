@@ -58,20 +58,19 @@ internal sealed class EnvironmentReportWindow : Window
         {
             var rows = report.Rows.Where(r => r.Status == status).ToArray();
             if (rows.Length == 0) continue;
-            var card = new Border { Style = StyleFor("CardShell"), Padding = new Thickness(14, 10, 14, 10),
-                Margin = new Thickness(0, 0, 0, 10) };
+            var card = new Border { Style = StyleFor("ParentSectionCard"), Margin = new Thickness(0, 0, 0, 10) };
             if (palette.Length != 0)
             {
                 card.Background = Brush(palette + "Surface");
                 card.BorderBrush = Brush(palette + "Outline");
             }
-            var details = new StackPanel { Margin = new Thickness(9, 2, 9, 5) };
+            var details = new StackPanel();
             foreach (var item in rows)
             {
-                details.Children.Add(Text(item.Name, "IdentifierText", new(0, 8, 0, 1)));
+                details.Children.Add(Text(item.Name, "IdentifierText", new(0, 6, 0, 1)));
                 details.Children.Add(Text(item.Detail, "Secondary"));
             }
-            card.Child = new Expander { Header = $"{title} · {rows.Length} 项", IsExpanded = status != Health.Good,
+            card.Child = new Expander { Style = StyleFor("ParentExpander"), Header = $"{title} · {rows.Length} 项", IsExpanded = status != Health.Good,
                 Content = details };
             body.Children.Add(card);
         }
