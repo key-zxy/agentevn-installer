@@ -74,14 +74,9 @@ internal static partial class PortableEngine
             throw new IOException($"「{roles[1].Label}」已部署过 {oldRole}，不会降级到 {framework}。");
         if (IsUpgrade(commonVersion, oldCommon))
             throw new IOException($"公共环境已部署 {oldCommon}，不会降级到 {commonVersion}。");
-        var priorTools = previous.Tools;
         if (plan.Tools.Length == 0 || plan.Tools.Any(t => !catalog.ContainsKey(t)))
             throw new InvalidDataException("请选择受支持的客户端。");
-        if (priorTools.Except(plan.Tools).Any() && previous.Role != plan.Role)
-            throw new InvalidDataException("切换岗位时应同时勾选之前部署过的客户端，避免遗留旧岗位配置。");
-        var effective = priorTools.Concat(plan.Tools).Distinct().ToArray();
-        if (priorTools.Length > 0 && priorTools.Except(plan.Tools).Any())
-            throw new InvalidDataException("此工作副本需要同时勾选之前部署过的客户端。取消客户端安装请先备份并单独处理配置。");
+        var effective = plan.Tools.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         var generated = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var specs = SpecUnits(source, plan.Role);
@@ -177,10 +172,12 @@ internal static partial class PortableEngine
             }
         }
         bool PreserveExistingConfig(string path) => path == "agentenv/config.yaml";
-        var clientSkillRoots = effective.Select(id => catalog[id].Skills.TrimEnd('/') + "/")
-            .Where(prefix => prefix.Length > 1).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        bool PreserveUnselectedClientSkill(string path) => previous.Role == plan.Role &&
-            clientSkillRoots.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        // Shared skill roots are selected if any of their clients is selected.
+        var selectedRoots = effective.Select(id => catalog[id].Skills).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var retainedRoots = catalog.Values.Select(a => a.Skills).Where(dir => dir.Length > 0 &&
+            (previous.Role == plan.Role || !selectedRoots.Contains(dir))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        bool PreserveUnselectedClientSkill(string path) =>
+            retainedRoots.Any(dir => path.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase));
         foreach (var old in previous.Files.Where(x => !generated.ContainsKey(x.Key)))
         {
             // Disabled optional skills remain until a role switch; never remove hand edits.
@@ -208,6 +205,11 @@ internal static partial class PortableEngine
                 path.StartsWith($"agentenv/tools/{x.Id}/", StringComparison.OrdinalIgnoreCase))
                 .Order(StringComparer.Ordinal).ToArray(), StringComparer.OrdinalIgnoreCase),
             RuleFiles = new(previous.RuleFiles, StringComparer.OrdinalIgnoreCase) };
+        // Keep ownership evidence for clients that are outside this deployment.
+        foreach (var pair in previous.Mcp)
+            if (!effective.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)) state.Mcp[pair.Key] = pair.Value;
+        foreach (var pair in previous.AdapterKeys)
+            state.AdapterKeys.TryAdd(pair.Key, pair.Value);
         foreach (var rule in new[] { "AGENTS.md" }.Concat(effective.Select(t => catalog[t].Rules)).Where(s => s.Length > 0).Distinct())
         {
             var before = Read(plan.Root, rule);

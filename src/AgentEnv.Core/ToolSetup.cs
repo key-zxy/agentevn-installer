@@ -15,6 +15,11 @@ internal sealed record ToolSetupPlan(string Id, string Label, string Script, str
     PythonRuntimePlan? PythonRuntime = null, string[]? RequiresFiles = null, string? Registry = null, string? VerifyScript = null);
 internal sealed record PythonRuntimePlan(string Version, string Url, string Sha256);
 internal sealed record ToolSetupResult(string Id, bool Ok, string Message, string? FollowUp);
+internal sealed record ToolSetupPromptOption(string Id, string Label);
+internal sealed record ToolSetupPromptField(string Id, string Label, string? Placeholder = null, bool Secret = false, string? DefaultValue = null);
+internal sealed record ToolSetupPrompt(string Type, string? Title = null, string? Url = null, string? Hint = null,
+    string? InputPlaceholder = null, bool AutoOpen = true,
+    ToolSetupPromptOption[]? Options = null, ToolSetupPromptField[]? Fields = null, string? SubmitLabel = null);
 
 internal static partial class PortableEngine
 {
@@ -100,6 +105,52 @@ internal static partial class PortableEngine
             throw new InvalidDataException($"Tool {id} 仅 npm 初始化支持 registry 与 verifyScript。");
         var digest = Digest(JsonSerializer.SerializeToUtf8Bytes(files.OrderBy(x => x.Key, StringComparer.Ordinal), Json));
         return new(id, (string?)setup["label"] ?? id, script, args, writes, digest, (string?)setup["followUp"], CapabilityDependency.Field(setup, "description", id, 480), kind, python, requires, registry, verify);
+    }
+
+    internal const string PromptPrefix = "AGENTENV_PROMPT:";
+    internal static bool IsInteractiveHost => Environment.GetEnvironmentVariable("AGENTENV_INTERACTIVE") == "1";
+    private static readonly JsonSerializerOptions PromptJson = new(JsonSerializerDefaults.Web);
+
+    internal static ToolSetupPrompt? TryParsePrompt(string? line)
+    {
+        if (string.IsNullOrEmpty(line) || !line.StartsWith(PromptPrefix, StringComparison.Ordinal)) return null;
+        var payload = line[PromptPrefix.Length..].Trim();
+        if (payload.Length is 0 or > 4096) return null;
+        try
+        {
+            var prompt = JsonSerializer.Deserialize<ToolSetupPrompt>(payload, PromptJson);
+            if (prompt == null) return null;
+            if (string.Equals(prompt.Type, "clear", StringComparison.OrdinalIgnoreCase))
+                return new("clear");
+            if (string.Equals(prompt.Type, "choice", StringComparison.OrdinalIgnoreCase))
+            {
+                if (prompt.Options is not { Length: >= 1 and <= 6 } ||
+                    prompt.Options.Any(o => string.IsNullOrWhiteSpace(o.Id) || o.Id.Length > 64 || o.Id.Any(char.IsControl) ||
+                        string.IsNullOrWhiteSpace(o.Label) || o.Label.Length > 120))
+                    return null;
+                return prompt with { Type = "choice" };
+            }
+            if (string.Equals(prompt.Type, "form", StringComparison.OrdinalIgnoreCase))
+            {
+                if (prompt.Fields is not { Length: >= 1 and <= 8 } ||
+                    prompt.Fields.Any(f => string.IsNullOrWhiteSpace(f.Id) || f.Id.Length > 64 || f.Id.Any(char.IsControl) ||
+                        string.IsNullOrWhiteSpace(f.Label) || f.Label.Length > 120))
+                    return null;
+                return prompt with { Type = "form" };
+            }
+            if (string.Equals(prompt.Type, "browser_auth", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(prompt.Url) || prompt.Url.Length > 2048 || prompt.Url.Any(char.IsControl))
+                    return null;
+                if (!Uri.TryCreate(prompt.Url, UriKind.Absolute, out var uri)) return null;
+                var allowed = uri.Scheme == Uri.UriSchemeHttps ||
+                    (uri.Scheme == Uri.UriSchemeHttp && uri.Host is "localhost" or "127.0.0.1");
+                if (!allowed) return null;
+                return prompt with { Type = "browser_auth" };
+            }
+            return null;
+        }
+        catch (JsonException) { return null; }
     }
 
     private static bool RegexToolId(string id) => System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-z0-9][a-z0-9_-]{0,63}$");

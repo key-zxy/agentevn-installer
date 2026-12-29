@@ -30,7 +30,7 @@ internal static class PythonToolSetup
                 python = await InstallAsync(root, local, runtime, limit.Token).ConfigureAwait(false);
             }
             var (code, error) = await ExecuteAsync(python,
-                new[] { "-I", "-B", script }.Concat(setup.Arguments), root, limit.Token).ConfigureAwait(false);
+                new[] { "-I", "-B", "-X", "utf8", "-u", script }.Concat(setup.Arguments), root, limit.Token, interactive: true).ConfigureAwait(false);
             return code == 0 ? new(setup.Id, true, "初始化完成。", setup.FollowUp)
                 : new(setup.Id, false, $"Python 初始化退出码 {code}。{error}", null);
         }
@@ -148,17 +148,41 @@ internal static class PythonToolSetup
         }
     }
 
-    private static async Task<(int Code, string Error)> ExecuteAsync(string file, IEnumerable<string> args, string root, CancellationToken token)
+    private static async Task<(int Code, string Error)> ExecuteAsync(string file, IEnumerable<string> args, string root, CancellationToken token, bool interactive = false)
     {
+        var forwardIo = interactive && PortableEngine.IsInteractiveHost;
         var info = new ProcessStartInfo(file) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardErrorEncoding = System.Text.Encoding.UTF8 };
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            RedirectStandardInput = forwardIo,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8 };
         info.Environment.Remove("PYTHONPATH");
         info.Environment.Remove("PYTHONHOME");
         info.Environment["PYTHONIOENCODING"] = "utf-8";
+        if (forwardIo) info.Environment["PYTHONUNBUFFERED"] = "1";
         foreach (var arg in args) info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new IOException($"无法启动 {Path.GetFileName(file)}。");
-        var output = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token);
+        var output = forwardIo
+            ? ForwardPromptsAsync(process.StandardOutput, token)
+            : process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token);
         var error = PortableEngine.ReadSetupErrorAsync(process.StandardError, token);
+        if (forwardIo && Console.IsInputRedirected)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!process.HasExited)
+                    {
+                        var line = await Console.In.ReadLineAsync().ConfigureAwait(false);
+                        if (line == null) break;
+                        await process.StandardInput.WriteLineAsync(line).ConfigureAwait(false);
+                        await process.StandardInput.FlushAsync().ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            });
+        }
         try
         {
             await process.WaitForExitAsync(token).ConfigureAwait(false);
@@ -170,6 +194,20 @@ internal static class PythonToolSetup
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             throw;
+        }
+    }
+
+    private static async Task ForwardPromptsAsync(StreamReader reader, CancellationToken token)
+    {
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(token).ConfigureAwait(false);
+            if (line == null) break;
+            if (PortableEngine.TryParsePrompt(line) != null)
+            {
+                Console.Error.WriteLine(line);
+                Console.Error.Flush();
+            }
         }
     }
 }

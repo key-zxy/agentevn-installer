@@ -31,7 +31,7 @@ internal static partial class PortableEngine
             value.AdapterKeys == null ||
             value.Files.Keys.Any(p => !AllowedOwnedPath(p, catalog)))
             throw new InvalidDataException("本地部署记录包含无法验证的路径；如移走了本地 Agent 清单，请先恢复原清单。");
-        foreach (var id in value.Tools)
+        foreach (var id in value.Tools.Union(value.AdapterKeys.Keys))
         {
             if (!catalog.TryGetValue(id, out var adapter))
                 throw new InvalidDataException($"找不到已部署的 Agent 适配清单：{id}。请恢复原清单。");

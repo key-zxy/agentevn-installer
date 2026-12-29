@@ -559,6 +559,49 @@
          <TextBlock x:Name="Phase3Label" Text="工具初始化与收尾" FontSize="12" Foreground="{StaticResource InkMuted}" Margin="6,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
        </UniformGrid>
+
+       <!-- Inline Interactive Tool Auth / Form / Choice Card -->
+       <Border x:Name="SetupPromptCard" Background="{StaticResource HoverSurface}" BorderBrush="{StaticResource SelectedBorder}"
+               BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,14,0,0" Visibility="Collapsed">
+        <StackPanel>
+         <TextBlock x:Name="SetupPromptTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+         <TextBlock x:Name="SetupPromptHint" Style="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"/>
+         <StackPanel x:Name="SetupPromptBrowserSection" Visibility="Collapsed">
+          <TextBox x:Name="SetupPromptUrl" Style="{StaticResource LogSurface}" IsReadOnly="True" Padding="8,6" TextWrapping="NoWrap"
+                   AutomationProperties.Name="授权链接"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+           <Button x:Name="OpenPromptUrlButton" Content="打开浏览器" Click="OpenPromptUrl" Style="{StaticResource CompactButton}"/>
+           <Button x:Name="CopyPromptUrlButton" Content="复制链接" Click="CopyPromptUrl" Style="{StaticResource CompactButton}" Margin="8,0,0,0"/>
+          </StackPanel>
+         </StackPanel>
+         <StackPanel x:Name="SetupPromptChoiceSection" Visibility="Collapsed" Margin="0,2,0,0"/>
+         <StackPanel x:Name="SetupPromptFormSection" Visibility="Collapsed" Margin="0,2,0,0"/>
+         <StackPanel x:Name="SetupPromptInputRow" Margin="0,10,0,0" Visibility="Collapsed">
+          <TextBlock x:Name="SetupPromptInputLabel" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,4" TextWrapping="Wrap"/>
+          <DockPanel>
+           <Button x:Name="SubmitPromptInputButton" DockPanel.Dock="Right" Content="提交" Click="SubmitPromptInput"
+                   Style="{StaticResource CompactButton}" Margin="8,0,0,0"/>
+           <TextBox x:Name="SetupPromptInput" Style="{StaticResource LogSurface}" Padding="8,6" TextWrapping="NoWrap"
+                    AutomationProperties.Name="回调或授权码输入框"/>
+          </DockPanel>
+         </StackPanel>
+         <DockPanel Margin="0,10,0,0">
+          <Button x:Name="SkipPromptToolButton" DockPanel.Dock="Right" Content="取消并跳过" Click="SkipCurrentToolSetup"
+                  Style="{StaticResource CompactButton}"/>
+          <Button x:Name="SubmitPromptFormButton" DockPanel.Dock="Left" Content="确认提交" Click="SubmitPromptForm"
+                  Style="{StaticResource CompactButton}" Visibility="Collapsed"/>
+          <TextBlock x:Name="SetupPromptFeedback" Style="{StaticResource Secondary}" FontSize="11" Margin="8,0,8,0"
+                     VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+         </DockPanel>
+        </StackPanel>
+       </Border>
+
+       <DockPanel x:Name="CancelToolSetupBar" Margin="0,10,0,0" Visibility="Collapsed">
+        <Button x:Name="SkipRunningToolButton" DockPanel.Dock="Right" Content="跳过当前工具" Click="SkipCurrentToolSetup"
+                Style="{StaticResource CompactButton}"/>
+        <TextBlock Text="如当前工具长时间无响应，可跳过并继续下一项。" Style="{StaticResource Secondary}" FontSize="11"
+                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+       </DockPanel>
       </StackPanel>
      </Border>
 

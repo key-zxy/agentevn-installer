@@ -141,4 +141,18 @@ Need ($agyChosen.clients -contains 'Antigravity') 'antigravity registers unauthe
 $agyApplied=(RunCli 2 @('apply','--plan-id',$agyPlan.planId,'--role','review','--client','codex','--client','antigravity','--mcp','chosen-mcp')).result
 $agyCfg=Get-Content -Raw -LiteralPath (Join-Path $project '.agents\mcp_config.json') | ConvertFrom-Json
 Need ($agyCfg.mcpServers.'fixture-local'.command -eq 'missing-fixture-command' -and $agyCfg.mcpServers.'chosen-mcp'.serverUrl -eq 'https://optional.example.invalid/mcp' -and $null -eq $agyCfg.mcpServers.'fixture-remote') 'antigravity writes stdio and remote serverUrl entries to .agents/mcp_config.json'
+
+# Unselecting a previously deployed client succeeds and leaves its existing config/skills intact.
+$bothPlan=(RunCli 0 @('plan','--role','review','--client','codex','--client','claude')).preview
+$null=RunCli 0 @('apply','--plan-id',$bothPlan.planId,'--role','review','--client','codex','--client','claude')
+$claudeSkill=Join-Path $project '.claude\skills\project-check\SKILL.md'
+$claudeMcp=Join-Path $project '.mcp.json'
+Need ((Test-Path -LiteralPath $claudeSkill) -and (Test-Path -LiteralPath $claudeMcp)) 'claude files deployed'
+$claudeMcpBefore=[IO.File]::ReadAllText($claudeMcp)
+$codexOnlyPlan=(RunCli 0 @('plan','--role','review','--client','codex')).preview
+Need (@($codexOnlyPlan.changes | Where-Object {$_.path -like '.claude/*' -or $_.path -eq '.mcp.json'}).Count -eq 0) 'unselected claude files are not modified or deleted'
+$null=RunCli 0 @('apply','--plan-id',$codexOnlyPlan.planId,'--role','review','--client','codex')
+Need ((Test-Path -LiteralPath $claudeSkill) -and ([IO.File]::ReadAllText($claudeMcp) -eq $claudeMcpBefore)) 'unselected claude files preserved after re-deploy'
+$partialState=Get-Content -LiteralPath (Join-Path $bundle '.deployment-state\portable.json') -Raw | ConvertFrom-Json
+Need (($partialState.Tools -join ',') -eq 'codex' -and $null -ne $partialState.Mcp.claude) 'state records only selected clients while keeping unselected MCP ownership'
 Write-Output 'DIRECTORY-ONLY REGRESSION TESTS PASSED'

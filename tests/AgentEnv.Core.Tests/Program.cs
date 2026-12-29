@@ -133,3 +133,22 @@ try
     Console.WriteLine("PASS PowerShell completion, silent exit, arguments and failure diagnostics");
 }
 finally { probe.Delete(true); }
+
+{
+    var auth = PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"browser_auth","title":"Login","url":"https://open.feishu.cn/page/cli?user_code=AB12","hint":"Confirm in browser","inputPlaceholder":"Paste callback URL","autoOpen":true}""");
+    Require(auth != null && auth.Type == "browser_auth" && auth.Title == "Login" && auth.InputPlaceholder == "Paste callback URL" && auth.AutoOpen, "Valid HTTPS browser_auth prompt");
+    var local = PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"browser_auth","url":"http://127.0.0.1:8765/callback"}""");
+    Require(local != null && local.Type == "browser_auth", "Localhost HTTP callback URL allowed");
+    var clear = PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"clear"}""");
+    Require(clear != null && clear.Type == "clear", "Clear prompt parsed");
+    var choice = PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"choice","title":"Pick","options":[{"id":"existing","label":"Use existing"},{"id":"new","label":"Create new"}]}""");
+    Require(choice != null && choice.Type == "choice" && choice.Options?.Length == 2, "Choice prompt parsed");
+    var form = PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"form","title":"Credentials","fields":[{"id":"app_id","label":"App ID"},{"id":"app_secret","label":"App Secret","secret":true}],"submitLabel":"Save"}""");
+    Require(form != null && form.Type == "form" && form.Fields?.Length == 2 && form.Fields[1].Secret && form.SubmitLabel == "Save", "Form prompt parsed");
+    Require(PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"choice","options":[]}""") == null, "Empty choice options rejected");
+    Require(PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"form","fields":[]}""") == null, "Empty form fields rejected");
+    Require(PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"browser_auth","url":"http://example.com/auth"}""") == null, "Non-localhost HTTP rejected");
+    Require(PortableEngine.TryParsePrompt("""AGENTENV_PROMPT:{"type":"browser_auth","url":"file:///C:/Windows/calc.exe"}""") == null, "file:// scheme rejected");
+    Require(PortableEngine.TryParsePrompt("plain output line") == null, "Plain output ignored");
+    Console.WriteLine("PASS interactive setup prompt parsing and URL validation");
+}

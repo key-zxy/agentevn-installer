@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -140,6 +141,10 @@ public partial class MainWindow : Window
             item.Dependencies.Any(dependency => dependency.Action is "install" or "install-if-missing"))).ToArray();
     private ToolSetupPlan[] _attemptedSetups = Array.Empty<ToolSetupPlan>();
     private ToolSetupPlan[] _failedSetups = Array.Empty<ToolSetupPlan>();
+    private CancellationTokenSource? _toolSetupCts;
+    private Action<string>? _sendToolSetupInput;
+    private string? _activePromptUrl;
+    private readonly List<(string Id, string Label, Func<string> Read)> _activeFormFields = new();
     private readonly Dictionary<string, CheckBox> _mcpChoices = new(StringComparer.OrdinalIgnoreCase);
     private string[] SelectedMcpOverrides() => _mcpChoices.Where(x => x.Value.IsChecked == true).Select(x => x.Key).ToArray();
     private bool McpChoicesChanged() => _plan != null &&
@@ -1062,9 +1067,17 @@ public partial class MainWindow : Window
             SetProgress($"正在初始化工具：{step.Label}（{i + 1} / {steps.Length}）", percent: pct,
                 detail: step.Description ?? "执行工具初始化脚本中…", phase: 3);
             ToolSetupStatus.Text = string.Join(Environment.NewLine, done.Append($"正在初始化 {step.Label}……"));
+            using var cts = new CancellationTokenSource();
+            _toolSetupCts = cts;
+            HideToolSetupPrompt();
+            CancelToolSetupBar.Visibility = Visibility.Visible;
             try
             {
-                var outcome = await CliBridge.SetupToolAsync(root, step);
+                var outcome = await CliBridge.SetupToolAsync(
+                    root, step,
+                    onPrompt: prompt => Dispatcher.Invoke(() => ApplyToolSetupPrompt(step, prompt)),
+                    bindInput: writer => _sendToolSetupInput = writer,
+                    cts.Token);
                 done.Add($"{step.Label}：{outcome.Message}" + (outcome.FollowUp is { } note ? " " + note : ""));
                 if (!outcome.Ok) failed.Add(step);
             }
@@ -1073,9 +1086,223 @@ public partial class MainWindow : Window
                 failed.Add(step);
                 done.Add($"{step.Label} 未初始化：{ex.Message}");
             }
+            finally
+            {
+                _toolSetupCts = null;
+                _sendToolSetupInput = null;
+                HideToolSetupPrompt();
+                CancelToolSetupBar.Visibility = Visibility.Collapsed;
+            }
         }
         _failedSetups = failed.ToArray();
         ToolSetupStatus.Text = string.Join(Environment.NewLine, done);
+    }
+
+    private void ApplyToolSetupPrompt(ToolSetupPlan step, ToolSetupPrompt prompt)
+    {
+        if (prompt.Type == "clear")
+        {
+            HideToolSetupPrompt();
+            if (_toolSetupCts != null) CancelToolSetupBar.Visibility = Visibility.Visible;
+            return;
+        }
+        HideToolSetupPrompt();
+        SetupPromptTitle.Text = string.IsNullOrWhiteSpace(prompt.Title) ? $"{step.Label} · 需要交互配置" : prompt.Title;
+        SetupPromptHint.Text = prompt.Hint ?? "";
+        SetupPromptHint.Visibility = string.IsNullOrWhiteSpace(prompt.Hint) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (prompt.Type == "browser_auth")
+        {
+            _activePromptUrl = prompt.Url;
+            if (string.IsNullOrWhiteSpace(prompt.Hint))
+            {
+                SetupPromptHint.Text = "请在浏览器中完成确认；如未自动打开，可复制链接手动打开。";
+                SetupPromptHint.Visibility = Visibility.Visible;
+            }
+            SetupPromptUrl.Text = prompt.Url ?? "";
+            SetupPromptBrowserSection.Visibility = Visibility.Visible;
+            if (!string.IsNullOrWhiteSpace(prompt.InputPlaceholder))
+            {
+                SetupPromptInputLabel.Text = prompt.InputPlaceholder;
+                SetupPromptInputRow.Visibility = Visibility.Visible;
+            }
+            if (prompt.AutoOpen && !string.IsNullOrWhiteSpace(prompt.Url))
+                TryOpenExternalUrl(prompt.Url, silentSuccess: true);
+        }
+        else if (prompt.Type == "choice" && prompt.Options != null)
+        {
+            var panel = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var option in prompt.Options)
+            {
+                var btn = new Button
+                {
+                    Content = option.Label,
+                    Style = (Style)FindResource("CompactButton"),
+                    Margin = new Thickness(0, 0, 8, 6)
+                };
+                var chosenId = option.Id;
+                btn.Click += (_, _) =>
+                {
+                    _sendToolSetupInput?.Invoke(chosenId);
+                    SetupPromptChoiceSection.IsEnabled = false;
+                    SetupPromptFeedback.Text = "正在继续…";
+                    SetupPromptFeedback.Visibility = Visibility.Visible;
+                };
+                panel.Children.Add(btn);
+            }
+            SetupPromptChoiceSection.IsEnabled = true;
+            SetupPromptChoiceSection.Children.Add(panel);
+            SetupPromptChoiceSection.Visibility = Visibility.Visible;
+        }
+        else if (prompt.Type == "form" && prompt.Fields != null)
+        {
+            foreach (var field in prompt.Fields)
+            {
+                SetupPromptFormSection.Children.Add(new TextBlock
+                {
+                    Text = field.Label,
+                    Style = (Style)FindResource("Secondary"),
+                    FontSize = 12,
+                    Margin = new Thickness(0, _activeFormFields.Count == 0 ? 0 : 8, 0, 4)
+                });
+                if (field.Secret)
+                {
+                    var pwd = new PasswordBox
+                    {
+                        Padding = new Thickness(8, 6, 8, 6),
+                        Background = (System.Windows.Media.Brush)FindResource("Paper"),
+                        BorderBrush = (System.Windows.Media.Brush)FindResource("Hairline"),
+                        BorderThickness = new Thickness(1)
+                    };
+                    if (!string.IsNullOrEmpty(field.DefaultValue)) pwd.Password = field.DefaultValue;
+                    System.Windows.Automation.AutomationProperties.SetName(pwd, field.Label);
+                    SetupPromptFormSection.Children.Add(pwd);
+                    _activeFormFields.Add((field.Id, field.Label, () => pwd.Password.Trim()));
+                }
+                else
+                {
+                    var box = new TextBox
+                    {
+                        Style = (Style)FindResource("LogSurface"),
+                        Padding = new Thickness(8, 6, 8, 6),
+                        TextWrapping = TextWrapping.NoWrap,
+                        Text = field.DefaultValue ?? "",
+                        ToolTip = field.Placeholder
+                    };
+                    System.Windows.Automation.AutomationProperties.SetName(box, field.Label);
+                    SetupPromptFormSection.Children.Add(box);
+                    _activeFormFields.Add((field.Id, field.Label, () => box.Text.Trim()));
+                }
+            }
+            SetupPromptFormSection.IsEnabled = true;
+            SetupPromptFormSection.Visibility = Visibility.Visible;
+            SubmitPromptFormButton.Content = string.IsNullOrWhiteSpace(prompt.SubmitLabel) ? "确认提交" : prompt.SubmitLabel;
+            SubmitPromptFormButton.IsEnabled = true;
+            SubmitPromptFormButton.Visibility = Visibility.Visible;
+        }
+
+        CancelToolSetupBar.Visibility = Visibility.Collapsed;
+        SetupPromptCard.Visibility = Visibility.Visible;
+    }
+
+    private void HideToolSetupPrompt()
+    {
+        _activePromptUrl = null;
+        _activeFormFields.Clear();
+        SetupPromptCard.Visibility = Visibility.Collapsed;
+        SetupPromptBrowserSection.Visibility = Visibility.Collapsed;
+        SetupPromptChoiceSection.Visibility = Visibility.Collapsed;
+        SetupPromptChoiceSection.Children.Clear();
+        SetupPromptFormSection.Visibility = Visibility.Collapsed;
+        SetupPromptFormSection.Children.Clear();
+        SubmitPromptFormButton.Visibility = Visibility.Collapsed;
+        SetupPromptInputRow.Visibility = Visibility.Collapsed;
+        SetupPromptFeedback.Visibility = Visibility.Collapsed;
+        SetupPromptUrl.Text = "";
+        SetupPromptInput.Text = "";
+    }
+
+    private void SubmitPromptForm(object sender, RoutedEventArgs e)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, label, read) in _activeFormFields)
+        {
+            var value = read();
+            if (value.Length == 0)
+            {
+                SetupPromptFeedback.Text = $"请填写 {label}。";
+                SetupPromptFeedback.Visibility = Visibility.Visible;
+                return;
+            }
+            values[id] = value;
+        }
+        var payload = System.Text.Json.JsonSerializer.Serialize(values);
+        _sendToolSetupInput?.Invoke(payload);
+        SetupPromptFormSection.IsEnabled = false;
+        SubmitPromptFormButton.IsEnabled = false;
+        SetupPromptFeedback.Text = "已提交配置，正在校验…";
+        SetupPromptFeedback.Visibility = Visibility.Visible;
+    }
+
+    private void TryOpenExternalUrl(string url, bool silentSuccess = false)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            if (!silentSuccess)
+            {
+                SetupPromptFeedback.Text = "已尝试唤起默认浏览器，如未弹出请点击「复制链接」手动打开。";
+                SetupPromptFeedback.Visibility = Visibility.Visible;
+            }
+        }
+        catch
+        {
+            SetupPromptFeedback.Text = "未能自动打开默认浏览器，请点击「复制链接」粘贴到浏览器打开。";
+            SetupPromptFeedback.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OpenPromptUrl(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_activePromptUrl))
+            TryOpenExternalUrl(_activePromptUrl);
+    }
+
+    private void CopyPromptUrl(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_activePromptUrl)) return;
+        try
+        {
+            Clipboard.SetText(_activePromptUrl);
+            SetupPromptFeedback.Text = "授权链接已复制到剪贴板，请粘贴到浏览器打开。";
+            SetupPromptFeedback.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            SetupPromptFeedback.Text = "复制失败，请手动选中上方链接复制。";
+            SetupPromptFeedback.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void SubmitPromptInput(object sender, RoutedEventArgs e)
+    {
+        var value = SetupPromptInput.Text.Trim();
+        if (value.Length == 0)
+        {
+            SetupPromptFeedback.Text = "请先粘贴回调地址或授权码再提交。";
+            SetupPromptFeedback.Visibility = Visibility.Visible;
+            return;
+        }
+        _sendToolSetupInput?.Invoke(value);
+        SetupPromptFeedback.Text = "已提交回调内容，正在等待工具完成校验…";
+        SetupPromptFeedback.Visibility = Visibility.Visible;
+    }
+
+    private void SkipCurrentToolSetup(object sender, RoutedEventArgs e)
+    {
+        SetupPromptFeedback.Text = "正在取消当前工具初始化…";
+        SetupPromptFeedback.Visibility = Visibility.Visible;
+        _toolSetupCts?.Cancel();
     }
 
     private void UpdateHeaderStepper()

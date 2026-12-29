@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AgentEnv;
@@ -48,10 +49,80 @@ internal static class CliBridge
         return Read<McpHealthReport>(doc, "report");
     }
 
-    internal static async Task<ToolSetupResult> SetupToolAsync(string root, ToolSetupPlan step)
+    internal static Task<ToolSetupResult> SetupToolAsync(string root, ToolSetupPlan step) =>
+        SetupToolAsync(root, step, onPrompt: null, bindInput: null, CancellationToken.None);
+
+    internal static async Task<ToolSetupResult> SetupToolAsync(
+        string root, ToolSetupPlan step,
+        Action<ToolSetupPrompt>? onPrompt,
+        Action<Action<string>?>? bindInput,
+        CancellationToken token)
     {
-        using var doc = await InvokeAsync("setup-tool", new() { "--root", root, "--tool", step.Id, "--setup-id", step.SetupId }).ConfigureAwait(false);
-        return Read<ToolSetupResult>(doc, "outcome");
+        var worker = Worker.Value;
+        var info = new ProcessStartInfo(worker)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            StandardInputEncoding = new UTF8Encoding(false),
+            WorkingDirectory = AppContext.BaseDirectory
+        };
+        info.Environment["AGENTENV_INTERACTIVE"] = "1";
+        foreach (var arg in new[] { "setup-tool", "--json", "--root", root, "--tool", step.Id, "--setup-id", step.SetupId })
+            info.ArgumentList.Add(arg);
+
+        using var proc = Process.Start(info) ?? throw new Win32Exception("无法启动安装核心。");
+        var stdinLock = new object();
+        bindInput?.Invoke(text =>
+        {
+            lock (stdinLock)
+            {
+                try
+                {
+                    if (!proc.HasExited)
+                    {
+                        proc.StandardInput.WriteLine(text);
+                        proc.StandardInput.Flush();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        });
+        using var cancelReg = token.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+        });
+        try
+        {
+            var outputTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrLines = new List<string>();
+            var errorTask = Task.Run(async () =>
+            {
+                while (true)
+                {
+                    var line = await proc.StandardError.ReadLineAsync().ConfigureAwait(false);
+                    if (line == null) break;
+                    if (PortableEngine.TryParsePrompt(line) is { } prompt)
+                        onPrompt?.Invoke(prompt);
+                    else if (!string.IsNullOrWhiteSpace(line))
+                        stderrLines.Add(line);
+                }
+            });
+            await proc.WaitForExitAsync().ConfigureAwait(false);
+            await errorTask.ConfigureAwait(false);
+            if (token.IsCancellationRequested)
+                return new(step.Id, false, "已取消并跳过。", null);
+
+            var text = await outputTask.ConfigureAwait(false);
+            var stderr = string.Join(Environment.NewLine, stderrLines);
+            using var doc = ParseResponse("setup-tool", proc.ExitCode, text, stderr);
+            return Read<ToolSetupResult>(doc, "outcome");
+        }
+        finally
+        {
+            bindInput?.Invoke(null);
+        }
     }
 
     internal static async Task<ToolProbePlan> DescribeToolProbesAsync(DeploymentPlan plan, string tool)
@@ -186,6 +257,11 @@ internal static class CliBridge
         await proc.WaitForExitAsync().ConfigureAwait(false);
         var text = await output.ConfigureAwait(false);
         var stderr = await error.ConfigureAwait(false);
+        return ParseResponse(command, proc.ExitCode, text, stderr);
+    }
+
+    private static JsonDocument ParseResponse(string command, int exitCode, string text, string stderr)
+    {
         JsonDocument doc;
         try { doc = JsonDocument.Parse(text); }
         catch (JsonException ex)
@@ -198,12 +274,12 @@ internal static class CliBridge
             doc.Dispose();
             throw new InvalidDataException("安装器的内置 CLI 协议版本不匹配，请重新构建或替换安装器。");
         }
-        if (proc.ExitCode != 0 && !(command == "apply" && proc.ExitCode == 2) &&
-            !(command == "mcp-check" && proc.ExitCode == 1 && doc.RootElement.TryGetProperty("report", out _)) &&
-            !(command == "setup-tool" && proc.ExitCode == 1 && doc.RootElement.TryGetProperty("outcome", out _)))
+        if (exitCode != 0 && !(command == "apply" && exitCode == 2) &&
+            !(command == "mcp-check" && exitCode == 1 && doc.RootElement.TryGetProperty("report", out _)) &&
+            !(command == "setup-tool" && exitCode == 1 && doc.RootElement.TryGetProperty("outcome", out _)))
         {
             var message = doc.RootElement.TryGetProperty("error", out var failure)
-                ? failure.GetString() : $"安装核心退出码：{proc.ExitCode}。";
+                ? failure.GetString() : $"安装核心退出码：{exitCode}。";
             doc.Dispose();
             throw new InvalidOperationException(message);
         }

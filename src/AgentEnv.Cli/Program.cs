@@ -13,6 +13,7 @@ internal static class Entry
     internal static int Run(string[] argv)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Console.InputEncoding = new UTF8Encoding(false);
         bool json = argv.Contains("--json", StringComparer.Ordinal);
         try
         {
