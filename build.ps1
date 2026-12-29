@@ -13,8 +13,51 @@ foreach($name in 'Cli','Gui'){
   & $Dotnet publish $proj @extra -c Release -r win-x64 --self-contained true "-p:RuntimeFrameworkVersion=$RuntimeVersion" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None --ignore-failed-sources -o (Join-Path $stage $name)
   if($LASTEXITCODE -ne 0){throw "Publish failed: $name"}
 }
+
+# Wrap the self-extracting WPF bundle in a tiny .NET Framework 4.x launcher so single-file
+# native libraries extract into <exe-dir>\workspace\.net-cache instead of %TEMP%\.net (which EDRs often block).
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if(!(Test-Path -LiteralPath $csc)){throw "Windows .NET Framework C# compiler not found: $csc"}
+$guiPayload = Join-Path $stage 'Gui\agentenv-installer.exe'
+$payloadHash = (Get-FileHash -LiteralPath $guiPayload -Algorithm SHA256).Hash.ToLower().Substring(0, 12)
+$payloadSize = (Get-Item -LiteralPath $guiPayload).Length
+[xml]$propsXml = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Directory.Build.props')
+$ver = $propsXml.Project.PropertyGroup.Version.Trim()
+$gitSha = ''
+try { $gitSha = (& git -C $PSScriptRoot rev-parse HEAD 2>$null).Trim() } catch { }
+$infoVer = if($gitSha){"$ver+$gitSha"}else{$ver}
+$launcherDir = Join-Path $stage 'Launcher'
+[void][IO.Directory]::CreateDirectory($launcherDir)
+$buildInfoPath = Join-Path $launcherDir 'BuildInfo.cs'
+@"
+using System.Reflection;
+[assembly: AssemblyTitle("AgentEnv Installer")]
+[assembly: AssemblyProduct("AgentEnv")]
+[assembly: AssemblyVersion("$ver.0")]
+[assembly: AssemblyFileVersion("$ver.0")]
+[assembly: AssemblyInformationalVersion("$infoVer")]
+namespace AgentEnv.Launcher
+{
+    internal static class BuildInfo
+    {
+        internal const string PayloadTag = "$payloadHash";
+        internal const long PayloadSize = $payloadSize;
+    }
+}
+"@ | Set-Content -LiteralPath $buildInfoPath -Encoding UTF8
+$wrappedGui = Join-Path $launcherDir 'agentenv-installer.exe'
+& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+  "/out:$wrappedGui" `
+  "/win32icon:$(Join-Path $PSScriptRoot 'src\AgentEnv.Gui\Branding\AgentEnv.ico')" `
+  "/win32manifest:$(Join-Path $PSScriptRoot 'src\AgentEnv.Gui\app.manifest')" `
+  "/resource:$guiPayload,AgentEnv.GuiPayload.exe" `
+  /r:System.Windows.Forms.dll `
+  (Join-Path $PSScriptRoot 'src\AgentEnv.Launcher\Program.cs') `
+  $buildInfoPath
+if($LASTEXITCODE -ne 0){throw "Launcher build failed"}
+
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
-foreach($relative in 'Cli\agentenv.exe','Gui\agentenv-installer.exe'){
+foreach($relative in 'Cli\agentenv.exe','Launcher\agentenv-installer.exe'){
   $artifact=Join-Path $stage $relative
   $target=Join-Path $OutputDirectory ([IO.Path]::GetFileName($artifact))
   [IO.File]::Copy($artifact,$target,$true)

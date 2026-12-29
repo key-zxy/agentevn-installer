@@ -156,7 +156,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         try
         {
-            var origin = new DirectoryInfo(AppContext.BaseDirectory);
+            var origin = new DirectoryInfo(App.OriginDirectory);
             if (SharedEnvironment.IsNetworkPath(origin.FullName))
                 throw new InvalidOperationException("请先把 EXE 放到本地项目，再在界面输入共享路径。不能直接在网络盘上部署。");
             _localSource = PortableEngine.FindRoot(origin.FullName);

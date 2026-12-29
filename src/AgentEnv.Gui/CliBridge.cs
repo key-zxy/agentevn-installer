@@ -65,7 +65,7 @@ internal static class CliBridge
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             StandardInputEncoding = new UTF8Encoding(false),
-            WorkingDirectory = AppContext.BaseDirectory
+            WorkingDirectory = App.OriginDirectory
         };
         info.Environment["AGENTENV_INTERACTIVE"] = "1";
         foreach (var arg in new[] { "setup-tool", "--json", "--root", root, "--tool", step.Id, "--setup-id", step.SetupId })
@@ -187,7 +187,7 @@ internal static class CliBridge
         using var embedded = typeof(CliBridge).Assembly.GetManifestResourceStream("AgentEnv.EmbeddedWorker.exe")
             ?? throw new FileNotFoundException("此构建没有内置 CLI。请用 build.ps1 生成可运行的安装器。");
 
-        var installerDirectory = AppContext.BaseDirectory;
+        var installerDirectory = App.OriginDirectory;
         var relative = $"workspace/.agentenv-worker-{Guid.NewGuid():N}";
         var workerOwned = false;
         var outputOwned = false;
@@ -245,7 +245,7 @@ internal static class CliBridge
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            WorkingDirectory = AppContext.BaseDirectory
+            WorkingDirectory = App.OriginDirectory
         };
         info.ArgumentList.Add(command);
         info.ArgumentList.Add("--json");

@@ -7,6 +7,10 @@ namespace AgentEnv;
 
 public partial class App : Application
 {
+    internal static string OriginDirectory =>
+        Environment.GetEnvironmentVariable("AGENTENV_ORIGIN_DIR") is { Length: > 0 } dir
+            ? dir : AppContext.BaseDirectory;
+
     protected override void OnExit(ExitEventArgs e)
     {
         CliBridge.CleanupWorker();
@@ -56,7 +60,7 @@ public partial class App : Application
                     image.Render(page);
                     var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                     png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
-                    using var file = File.Create(Path.Combine(AppContext.BaseDirectory, progressPreview ? "progress-page.png" : resultState != null ? $"result-{resultState}.png" : conflictPreview ? "review-conflict.png" : reviewPreview ? "review-page.png" : optionalExpanded ? "optional-expanded.png" : optionalPreview ? "optional-page.png" : domainAlternate ? "domain-alternate.png" : domainPreview ? "domain-page.png" : dependencyPreview ? "dependency-card.png" : commonExpanded ? "common-expanded.png" : commonPreview ? "common-page.png" : clientPreview ? "client-page.png" : "role-page.png"));
+                    using var file = File.Create(Path.Combine(OriginDirectory, progressPreview ? "progress-page.png" : resultState != null ? $"result-{resultState}.png" : conflictPreview ? "review-conflict.png" : reviewPreview ? "review-page.png" : optionalExpanded ? "optional-expanded.png" : optionalPreview ? "optional-page.png" : domainAlternate ? "domain-alternate.png" : domainPreview ? "domain-page.png" : dependencyPreview ? "dependency-card.png" : commonExpanded ? "common-expanded.png" : commonPreview ? "common-page.png" : clientPreview ? "client-page.png" : "role-page.png"));
                     png.Save(file);
                 }
                 var local = Array.IndexOf(e.Args, "--expect-local-agent");
@@ -71,7 +75,7 @@ public partial class App : Application
             }
             catch (Exception ex)
             {
-                try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "smoke-error.txt"), ex.ToString()); }
+                try { File.WriteAllText(Path.Combine(OriginDirectory, "smoke-error.txt"), ex.ToString()); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
                 Shutdown(1);
