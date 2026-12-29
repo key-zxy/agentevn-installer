@@ -687,7 +687,7 @@ public partial class MainWindow : Window
         if (overwrite > 0) totals.Add($"覆盖 {overwrite} 项");
         if (kept > 0) totals.Add($"保留本机 {kept} 项");
         if (plan.Manual.Count > 0) totals.Add($"需手工处理 {plan.Manual.Count} 项");
-        if (InventoryGroups.Children.Count > 0) totals.Add($"待安装依赖 {InventoryGroups.Children.Count} 项");
+
         ReportDescription.Text = string.Join("  ·  ", totals);
         Status.Text = "尚未改动项目";
         _readyToApply = true;
@@ -746,7 +746,7 @@ public partial class MainWindow : Window
             });
         }
         ShowProbeTools(plan);
-        ShowInventory(plan);
+        var installs = ShowInventory(plan);
         var titles = plan.Inventory.ToLookup(x => (x.Kind, x.Id));
         string Display(CapabilityChange change)
         {
@@ -757,7 +757,8 @@ public partial class MainWindow : Window
             return $"{change.Kind} · {title ?? change.Id}";
         }
         var safe = plan.CapabilityChanges.Select(x => new ReviewChange(x.Action, Display(x)))
-            .OrderBy(x => x.Action switch { "新增" => 0, "更新" => 1, _ => 2 })
+            .Concat(installs)
+            .OrderBy(x => x.Action switch { "新增" => 0, "更新" => 1, "移除" => 2, _ => 3 })
             .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         SafeChangesTitle.Text = $"能力变更（{safe.Length} 项）";
         SafeRows.ItemsSource = safe;
@@ -784,8 +785,9 @@ public partial class MainWindow : Window
 
 
 
-    private void ShowInventory(PortableTransaction plan)
+    private List<ReviewChange> ShowInventory(PortableTransaction plan)
     {
+        var installs = new List<ReviewChange>();
         var automatic = AutomaticSetups(plan);
         foreach (var item in plan.Inventory.Where(i => i.Kind == CapabilityKind.Tool &&
             automatic.Any(x => x.Id.Equals(i.Id, StringComparison.OrdinalIgnoreCase))))
@@ -795,6 +797,9 @@ public partial class MainWindow : Window
             {
                 var current = dependency.CurrentVersion ?? "未检测到";
                 var target = dependency.TargetVersion ?? dependency.Version ?? "由初始化脚本决定";
+                var version = dependency.TargetVersion ?? dependency.Version;
+                var label = version == null ? dependency.Name : $"{dependency.Name} {version}";
+                installs.Add(new("安装", item.Title == dependency.Name ? $"工具 · {label}" : $"{item.Title} · {label}"));
                 var row = new StackPanel();
                 row.Children.Add(new TextBlock { Text = dependency.Name, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                 row.Children.Add(new TextBlock { Text = $"当前 {current} → 安装后 {target}",
@@ -805,6 +810,7 @@ public partial class MainWindow : Window
             }
         }
         InventoryTitle.Text = $"环境依赖 · 待安装 {InventoryGroups.Children.Count} 项";
+        return installs;
     }
 
     private void ShowProbeTools(PortableTransaction plan)
@@ -1675,8 +1681,8 @@ public partial class MainWindow : Window
         PrepareReviewFixture(conflicts: false);
         if (ConflictArea.Visibility != Visibility.Collapsed || NoReviewChanges.Visibility != Visibility.Collapsed ||
             !Equals(AdvancedReviewDetails.Header, "部署变更") ||
-            !SafeRows.Items.Cast<ReviewChange>().Select(row => row.Name).SequenceEqual(["技能 · review-summary", "MCP · demo", "工具 · old-check"]) ||
-            SafeRows.Items.Cast<ReviewChange>().Select(row => row.Action).SequenceEqual(new[] { "新增", "更新", "移除" }) == false)
+            !SafeRows.Items.Cast<ReviewChange>().Select(row => row.Name).SequenceEqual(["技能 · review-summary", "MCP · demo", "工具 · old-check", "Fixture tool · Python 3.13.17"]) ||
+            SafeRows.Items.Cast<ReviewChange>().Select(row => row.Action).SequenceEqual(new[] { "新增", "更新", "移除", "安装" }) == false)
             throw new InvalidOperationException("无冲突时应只显示实际能力与依赖改动。");
         var edit = PrepareReviewFixture(conflicts: true);
         var checkedPlan = _shownReview!;
@@ -1698,7 +1704,8 @@ public partial class MainWindow : Window
         var frame = (Border)detail.Content;
         var diffScroll = (ScrollViewer)frame.Child;
         var rendered = ((StackPanel)diffScroll.Content).Children.OfType<TextBlock>().ToArray();
-        if (ConflictArea.Visibility != Visibility.Visible || SafeArea.Visibility != Visibility.Collapsed ||
+        if (ConflictArea.Visibility != Visibility.Visible || SafeArea.Visibility != Visibility.Visible ||
+            SafeRows.Items.Cast<ReviewChange>().Single().Action != "安装" ||
             ManualArea.Visibility != Visibility.Visible || !NextButton.IsEnabled || _conflictChoices[edit.Relative].IsChecked == true ||
             !rendered.Any(line => line.Text == "- 旧行" && line.Background is System.Windows.Media.SolidColorBrush { Color.R: 255 }) ||
             !rendered.Any(line => line.Text == "+ 新行" && line.Background is System.Windows.Media.SolidColorBrush { Color.G: 247 }))

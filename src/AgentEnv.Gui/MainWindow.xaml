@@ -644,7 +644,7 @@
       </StackPanel>
      </Border>
 
-     <TextBlock x:Name="NoReviewChanges" Text="没有能力变更，也没有待安装的依赖。"
+     <TextBlock x:Name="NoReviewChanges" Text="当前环境已是最新，无需部署。"
                 Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
 
      <!-- Deployment Details: Version info first, then diff files (Add / Update / Remove) -->
