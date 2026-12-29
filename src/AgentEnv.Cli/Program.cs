@@ -186,7 +186,7 @@ internal static class Entry
                     .Select(x => new WireChange(x.Relative, x.Before == null ? "create" : x.After == null ? "remove" : "update",
                         conflicts.Contains(x.Relative))).ToArray(),
                     opts.Has("--details") ? snapshot.Conflicts.ToArray() : null,
-                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray(), snapshot.McpOverrides.ToArray(), snapshot.ToolSetups, snapshot.Inventory);
+                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray(), snapshot.McpOverrides.ToArray(), snapshot.ToolSetups, snapshot.Inventory, snapshot.CapabilityChanges);
                 if (json) Write(new { protocolVersion = Protocol, preview, log = lines });
                 else
                 {

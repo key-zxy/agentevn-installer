@@ -152,26 +152,66 @@ internal static partial class PortableEngine
             "WindowsPowerShell", "v1.0", "powershell.exe");
         if (!OperatingSystem.IsWindows() || !File.Exists(executable))
             throw new InvalidDataException("此初始化动作需要 Windows PowerShell。");
+        var result = await RunPowerShellAsync(root, script, setup, executable).ConfigureAwait(false);
+        if (result.Ok && lockEvidence.Any(d => DependencyVersions.Read(root, d) is null))
+            return new(id, false, "初始化进程已退出，但项目的 npm 依赖未通过锁文件检查。", null);
+        return result;
+    }
+
+    internal static async Task<ToolSetupResult> RunPowerShellAsync(string root, string script, ToolSetupPlan setup, string executable)
+    {
+        var id = setup.Id;
+        var host = $"PowerShell（{executable}），脚本 {setup.Script}";
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-File", script }.Concat(setup.Arguments))
+        // Only parameter names enter the command. Paths and values are data, never PowerShell source.
+        var marker = "AgentEnv-" + Guid.NewGuid().ToString("N");
+        info.Environment["AGENTENV_SETUP_SCRIPT"] = script;
+        var command = "& $env:AGENTENV_SETUP_SCRIPT";
+        for (var i = 0; i < setup.Arguments.Length; i++)
+        {
+            var value = setup.Arguments[i];
+            if (System.Text.RegularExpressions.Regex.IsMatch(value, @"^-[a-zA-Z_][a-zA-Z0-9_-]*$"))
+                command += " " + value;
+            else
+            {
+                info.Environment[$"AGENTENV_ARG_{i}"] = value;
+                command += $" $env:AGENTENV_ARG_{i}";
+            }
+        }
+        command += "; if (!$?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }; " +
+            $"[Console]::WriteLine('{marker}')";
+        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command })
             info.ArgumentList.Add(arg);
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动工具初始化。");
+        using var process = new Process { StartInfo = info };
+        try
+        {
+            if (!process.Start()) return new(id, false, $"{host} 启动失败。", null);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return new(id, false, $"{host} 启动失败：{ex.Message}", null);
+        }
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+        var stdout = ReadSetupErrorAsync(process.StandardOutput, timeout.Token);
         // Run only trusted scripts, and surface bounded diagnostics without mixing them into the JSON protocol.
         var stderr = ReadSetupErrorAsync(process.StandardError, timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            await stdout.ConfigureAwait(false);
+            var output = await stdout.ConfigureAwait(false);
             var detail = await stderr.ConfigureAwait(false);
-            if (process.ExitCode != 0) return new(id, false, $"初始化退出码 {process.ExitCode}。{detail}", null);
-            if (lockEvidence.Any(d => DependencyVersions.Read(root, d) is null))
-                return new(id, false, "初始化进程已退出，但项目的 npm 依赖未通过锁文件检查。", null);
+            if (process.ExitCode != 0 || !output.EndsWith(marker, StringComparison.Ordinal))
+            {
+                var reason = process.ExitCode == 0
+                    ? "未收到脚本完成标记，无法确认脚本已执行。请检查 Windows PowerShell 5.1 能否运行脚本及系统执行策略。"
+                    : "脚本执行失败。";
+                return new(id, false, $"{host}，退出码 {process.ExitCode}。{reason}" +
+                    (detail.Length == 0 ? "没有错误输出。" : $"错误输出：{detail}"), null);
+            }
             return new(id, true, "初始化完成。", setup.FollowUp);
         }
         catch (OperationCanceledException)
@@ -179,7 +219,7 @@ internal static partial class PortableEngine
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }
-            return new(id, false, "初始化超过 8 分钟。请检查网络或运行依赖后重试。", null);
+            return new(id, false, $"{host} 初始化超过 8 分钟。请检查网络或运行依赖后重试。", null);
         }
     }
 

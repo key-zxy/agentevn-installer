@@ -49,6 +49,7 @@ internal sealed record PortableTransaction(string Root, IReadOnlyList<FileEdit> 
     internal IReadOnlyList<McpOverride> McpOverrides { get; init; } = Array.Empty<McpOverride>();
     internal IReadOnlyList<FileEdit> McpBackups { get; init; } = Array.Empty<FileEdit>();
     internal InventoryItem[] Inventory { get; init; } = [];
+    internal CapabilityChange[] CapabilityChanges { get; init; } = [];
     internal ToolSetupPlan[] ToolSetups { get; init; } = Array.Empty<ToolSetupPlan>();
     internal InstallState? Baseline { get; init; }
     internal int SafeFileCount => Edits.Count(x => x.Relative != PortableEngine.StatePath) - Conflicts.Count;

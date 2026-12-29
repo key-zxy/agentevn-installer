@@ -107,7 +107,7 @@ CLI 默认使用本地安装记录中的岗位与可选 MCP；也可以指定 `-
 
 可信本地 Tool 可在 tool.json 声明 setup：arguments 和 writes 分别描述参数与预计写入范围，可用 description 描述初始化行为。GUI 在确认页先列出本次待安装的依赖，点开始部署后才执行相应初始化，不需要额外勾选。初始化失败可以单独重试。使用外部环境源时不注册、不执行初始化。
 
-- powershell：script 指包内 .ps1；遵守 Windows 脚本执行策略。
+- powershell：script 指包内 .ps1；遵守 Windows 脚本执行策略。部署器要求退出码为 0 且收到本次调用的完成标记。若未收到标记，请在结果页查看 PowerShell 路径、脚本、退出码和错误输出，检查 Windows PowerShell 5.1 后重试。脚本需自行验证安装产物，失败时抛出异常或返回非零退出码。
 - python：script 指包内 .py；需要 Python 3.10+ 和 pip。配置 runtime 时才支持下载指定 Python 安装包，需提供 version、HTTPS url 和 sha256。
 - npm：script 指包内 package-lock.json，需一起提供 package.json、npm-lock 检测字段、HTTPS registry 和 verifyScript；需要本机已有符合要求的 Node.js 和 npm。
 

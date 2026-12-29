@@ -110,3 +110,26 @@ Scenario("locked");
         "Built-in client order: " + string.Join(", ", ClientAdapters.BuiltIns.Keys));
     Console.WriteLine("PASS Antigravity client adapter");
 }
+
+var probe = Directory.CreateTempSubdirectory("agentenv-ps-");
+try
+{
+    var script = Path.Combine(probe.FullName, "setup test.ps1");
+    var setup = new ToolSetupPlan("probe", "probe", "setup test.ps1", ["-Apply", "-Name", "a'; exit 3; #"], ["test"], "id", null);
+    async Task<ToolSetupResult> Run(string body)
+    {
+        File.WriteAllText(script, "param([switch]$Apply, [string]$Name)\n" + body);
+        return await PortableEngine.RunPowerShellAsync(probe.FullName, script, setup, "pwsh");
+    }
+    var success = await Run("if (!$Apply -or $Name -ne \"a'; exit 3; #\") { exit 4 }; 'x' * 5000; exit 0");
+    Require(success.Ok, success.Message);
+    var error = await Run("[Console]::Error.WriteLine('fixture-error'); exit 37");
+    Require(!error.Ok && error.Message.Contains("37") && error.Message.Contains("fixture-error"), error.Message);
+    var silent = await Run("[Environment]::Exit(0)");
+    Require(!silent.Ok && silent.Message.Contains("未收到脚本完成标记") && silent.Message.Contains("退出码 0")
+        && silent.Message.Contains("setup test.ps1"), silent.Message);
+    var missing = await Run("throw 'fixture-throw'");
+    Require(!missing.Ok && missing.Message.Contains("fixture-throw"), missing.Message);
+    Console.WriteLine("PASS PowerShell completion, silent exit, arguments and failure diagnostics");
+}
+finally { probe.Delete(true); }

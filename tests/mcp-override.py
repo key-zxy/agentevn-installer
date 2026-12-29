@@ -51,7 +51,9 @@ def test(cli):
         run('install', ['--yes','--override-mcp','codex/demo'], 1)
         run('plan', ['--override-mcp','codex/other'], 1)
         opt = ['--override-mcp','codex/demo','--override-mcp','oh-my-pi/demo']
-        chosen = run('plan', opt, 0)['preview']['planId']
+        preview = run('plan', opt, 0)['preview']
+        assert [(c['id'], c['action']) for c in preview['capabilityChanges'] if c['kind']=='MCP'] == [('demo', '更新')]
+        chosen = preview['planId']
         assert chosen != clear['planId']
         run('apply', opt + ['--plan-id',clear['planId']], 1)
         omp.write_bytes(original_json + b'\n')

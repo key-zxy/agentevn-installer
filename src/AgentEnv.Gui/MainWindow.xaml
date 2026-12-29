@@ -644,12 +644,12 @@
       </StackPanel>
      </Border>
 
-     <TextBlock x:Name="NoReviewChanges" Text="没有需要改动的文件，也没有待安装的依赖。"
+     <TextBlock x:Name="NoReviewChanges" Text="没有能力变更，也没有待安装的依赖。"
                 Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
 
      <!-- Deployment Details: Version info first, then diff files (Add / Update / Remove) -->
      <Border x:Name="AdvancedReview" Style="{StaticResource ParentSectionCard}" Visibility="Collapsed" Margin="0,0,0,10">
-      <Expander x:Name="AdvancedReviewDetails" Style="{StaticResource ParentExpander}" Header="部署详情" HorizontalContentAlignment="Stretch">
+      <Expander x:Name="AdvancedReviewDetails" Style="{StaticResource ParentExpander}" Header="部署变更" HorizontalContentAlignment="Stretch">
        <StackPanel>
         <!-- 1. Version Info -->
         <Border x:Name="ReviewSummary" Background="{StaticResource SubSurface}" BorderBrush="{StaticResource Hairline}"
@@ -662,11 +662,11 @@
          </StackPanel>
         </Border>
 
-        <!-- 2. Diff Files (Add -> Update -> Remove) -->
+        <!-- 2. Capability changes (Add -> Update -> Remove) -->
         <Border x:Name="SafeArea" Background="{StaticResource SubSurface}" BorderBrush="{StaticResource Hairline}" BorderThickness="1"
                 CornerRadius="7" Padding="12,10" Visibility="Collapsed">
          <StackPanel>
-          <TextBlock x:Name="SafeChangesTitle" Text="差异文件" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
+          <TextBlock x:Name="SafeChangesTitle" Text="能力变更" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
           <ItemsControl x:Name="SafeRows">
            <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -694,7 +694,7 @@
                 </TextBlock.Style>
                </TextBlock>
               </Border>
-              <TextBlock Grid.Column="1" Text="{Binding Path}" FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
              </Grid>
             </DataTemplate>
            </ItemsControl.ItemTemplate>

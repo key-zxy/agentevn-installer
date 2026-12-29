@@ -48,9 +48,9 @@ def check(cli):
             assert outcome['outcome']['ok'] and marker.read_text() == 'ok', outcome
         else:
             detail = json.dumps(outcome, ensure_ascii=False).lower()
-            assert any(x in detail for x in ('拒绝访问', 'access is denied', 'executionpolicy', 'running scripts is disabled', '禁止运行脚本')), outcome
+            assert any(x in detail for x in ('拒绝访问', 'access is denied', 'executionpolicy', 'running scripts is disabled', '禁止运行脚本', '未收到脚本完成标记')), outcome
             assert not marker.exists()
-            print('BLOCKED: Windows policy prevented script execution; no fallback was attempted.')
+            print('BLOCKED: PowerShell execution was not confirmed; no fallback was attempted.')
         source=root/'alternate'; files(source)
         _, preview = run(['plan',*role,'--source',str(source)],0)
         assert not preview['preview']['toolSetups']

@@ -145,6 +145,7 @@ internal static partial class PortableEngine
         var watch = new List<FileEdit>();
         var selectedMcp = plan.OverrideMcp.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var mcpOverrides = new List<McpOverride>();
+        var registrations = new List<CapabilityChange>();
         var mcpBackups = new List<FileEdit>();
         var mcp = ServerSpecs(source, plan.Role, plan.EnvironmentSource == null ? null : plan.Root, plan.OptionalMcp);
         if (plan.EnvironmentSource != null)
@@ -248,7 +249,7 @@ internal static partial class PortableEngine
             state.Files[item.Key] = item.Value;
         foreach (var tool in effective)
             PrepareClientMcp(plan.Root, catalog[tool], mcp, previous, state, edits, manual, recoveries, watch,
-                 selectedMcp, mcpOverrides, mcpBackups);
+                 selectedMcp, mcpOverrides, mcpBackups, registrations);
         if (!selectedMcp.IsSubsetOf(mcpOverrides.Select(item => item.Key)))
             throw new InvalidDataException("所选 MCP 替换不存在或已不安全，请取消选择并重新检查。");
 
@@ -266,6 +267,7 @@ internal static partial class PortableEngine
         return new(plan.Root, edits, conflicts)
         {
             Manual = manual, Recoveries = recoveries, Watch = watch, Baseline = previous,
+            CapabilityChanges = SummarizeChanges(edits, conflicts, previous, state, registrations),
             McpOverrides = mcpOverrides, McpBackups = mcpBackups, ToolSetups = setups,
             Inventory = specs.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(x => new InventoryItem(CapabilityKind.Spec, x.Key, x.Key, "同步项目规范", []))

@@ -13,7 +13,7 @@ internal static partial class PortableEngine
 {
     private static void PrepareClientMcp(string root, ClientAdapter adapter, Dictionary<string, McpServer> desired, InstallState previous,
         InstallState state, List<FileEdit> edits, List<ManualIssue> manual, List<string> recoveries, List<FileEdit> watch,
-        IReadOnlySet<string> selected, List<McpOverride> overrides, List<FileEdit> backups)
+        IReadOnlySet<string> selected, List<McpOverride> overrides, List<FileEdit> backups, List<CapabilityChange> registrations)
     {
         if (adapter.Codec == null) return;
         var path = adapter.Mcp;
@@ -21,6 +21,7 @@ internal static partial class PortableEngine
         var old = previous.Mcp.TryGetValue(tool, out var existing) ? existing : new();
         var localIssues = new List<ManualIssue>();
         var candidates = new List<McpOverride>();
+        var changes = new List<CapabilityChange>();
         var replaced = false;
         bool Offer(string id)
         {
@@ -114,7 +115,15 @@ internal static partial class PortableEngine
                     recovered = normalized.Length != 0 && !ownershipExists && normalized == body;
                 }
                 if (normalized != body || replaced)
+                {
                     after = Utf8.GetBytes(ReplaceBlock(original, McpBegin, McpEnd, body));
+                    if (TrySplitManagedMcpTables(normalized, table.Table, out var from) &&
+                        TrySplitManagedMcpTables(body, table.Table, out var to))
+                        foreach (var id in from.Keys.Union(to.Keys, StringComparer.OrdinalIgnoreCase))
+                            if (from.GetValueOrDefault(id) != to.GetValueOrDefault(id))
+                                changes.Add(new("MCP", id, !to.ContainsKey(id) ? "移除" :
+                                    from.ContainsKey(id) || selected.Contains($"{tool}/{id}") ? "更新" : "新增"));
+                }
             }
             else
             {
@@ -151,6 +160,7 @@ internal static partial class PortableEngine
                     }
                     if (!desired.ContainsKey(item.Key))
                     {
+                        changes.Add(new("MCP", item.Key, "移除"));
                         entries.Remove(item.Key);
                         changed = true;
                     }
@@ -175,6 +185,7 @@ internal static partial class PortableEngine
                     }
                     if (!JsonNode.DeepEquals(entries[item.Key], model))
                     {
+                        changes.Add(new("MCP", item.Key, matchingKey == null ? "新增" : "更新"));
                         entries[item.Key] = model;
                         changed = true;
                     }
@@ -192,7 +203,12 @@ internal static partial class PortableEngine
         overrides.AddRange(candidates);
         if (replaced && before != null) backups.Add(new(path, before, after));
         if (next.Count > 0) state.Mcp[tool] = next;
-        if (!Same(before, after)) edits.Add(new(path, before, after));
+        if (!Same(before, after))
+        {
+            edits.Add(new(path, before, after));
+            if (changes.Count == 0) changes.Add(new("MCP", adapter.Label + " 注册配置", "更新"));
+            registrations.AddRange(changes);
+        }
         else if (next.Count > 0 || candidates.Count > 0) watch.Add(new(path, before, before));
         if (recovered) recoveries.Add($"{path} · 恢复 MCP 托管记录");
         manual.AddRange(localIssues);

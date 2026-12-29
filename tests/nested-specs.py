@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix="agentenv-installer-nested-") as tmp:
     custom=put("agentenv/specs/custom/notes/spec.md","local")
     p=run("plan")["preview"]
     assert {"lua/ui","design/ui"}<={x["id"] for x in p["inventory"]}
+    assert sorted((x["id"],x["action"]) for x in p["capabilityChanges"] if x["kind"]=="规范")==[("client-lua-ui","移除"),("design/ui","新增"),("lua/ui","新增")]
     assert not any(x["id"]=="lua/ui/reference/example" for x in p["inventory"])
     assert any(x["path"]=="agentenv/specs/custom/notes/spec.md" for x in p["manual"])
     assert any(x["path"]=="agentenv/specs/client-lua-ui/spec.md" and x["action"]=="remove" for x in p["changes"])

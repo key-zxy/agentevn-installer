@@ -80,7 +80,7 @@ internal static class CliBridge
         }
         return new(preview.Root, edits, conflicts)
         {
-            OnlineMcp = preview.OnlineMcp, McpOverrides = preview.McpOverrides, ToolSetups = preview.ToolSetups, Manual = preview.Manual, Recoveries = preview.Recoveries, Inventory = preview.Inventory ?? []
+            OnlineMcp = preview.OnlineMcp, McpOverrides = preview.McpOverrides, ToolSetups = preview.ToolSetups, Manual = preview.Manual, Recoveries = preview.Recoveries, Inventory = preview.Inventory ?? [], CapabilityChanges = preview.CapabilityChanges ?? []
         };
     }
 

@@ -133,7 +133,7 @@ public partial class MainWindow : Window
     private int _appliedChanges, _resultFollowups;
     private string? _resultError;
     private PortableTransaction? _shownReview;
-    private sealed record ReviewChange(string Action, string Path);
+    private sealed record ReviewChange(string Action, string Name);
     private static ToolSetupPlan[] AutomaticSetups(PortableTransaction plan) =>
         plan.ToolSetups.Where(setup => plan.Inventory.Any(item => item.Kind == CapabilityKind.Tool &&
             item.Id.Equals(setup.Id, StringComparison.OrdinalIgnoreCase) &&
@@ -519,7 +519,7 @@ public partial class MainWindow : Window
         ClientPage.IsEnabled = SkillPage.IsEnabled = !_wizard.IsBusy && SourceTabMatches;
         ReportPage.Visibility = _wizard.Step >= Step.Review ? Visibility.Visible : Visibility.Collapsed;
         AdvancedReview.Visibility = _wizard.Step == Step.Review ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedReviewDetails.Header = "部署详情";
+        AdvancedReviewDetails.Header = "部署变更";
         var capabilities = _wizard.Step == Step.Common ? _common : _domain;
         var sections = _wizard.Step == Step.Common ? _commonSections : _domainSections;
         if (!ReferenceEquals(CoreCapabilities.ItemsSource, sections)) CoreCapabilities.ItemsSource = sections;
@@ -747,22 +747,19 @@ public partial class MainWindow : Window
         }
         ShowProbeTools(plan);
         ShowInventory(plan);
-        var conflictPaths = plan.Conflicts.Select(x => x.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        static int ActionRank(string action) => action switch { "新增" => 0, "更新" => 1, "移除" => 2, _ => 3 };
-        var safe = plan.Edits.Where(x => x.Relative != PortableEngine.StatePath && !conflictPaths.Contains(x.Relative))
-            .Select(x => new ReviewChange(x.Before == null ? "新增" : x.After == null ? "移除" : "更新", x.Relative))
-            .Concat(plan.Recoveries.Select(message => new ReviewChange("恢复", message)))
-            .OrderBy(x => ActionRank(x.Action))
-            .ThenBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var added = safe.Count(x => x.Action == "新增");
-        var updated = safe.Count(x => x.Action == "更新");
-        var removed = safe.Count(x => x.Action == "移除");
-        var parts = new List<string>();
-        if (added > 0) parts.Add($"新增 {added}");
-        if (updated > 0) parts.Add($"更新 {updated}");
-        if (removed > 0) parts.Add($"移除 {removed}");
-        SafeChangesTitle.Text = parts.Count > 0 ? $"差异文件（{string.Join(" · ", parts)}）" : $"差异文件 · {safe.Length} 项";
+        var titles = plan.Inventory.ToLookup(x => (x.Kind, x.Id));
+        string Display(CapabilityChange change)
+        {
+            var kind = change.Kind switch {
+                "技能" => CapabilityKind.Skill, "工具" => CapabilityKind.Tool,
+                "MCP" => CapabilityKind.Mcp, _ => CapabilityKind.Spec };
+            var title = titles[(kind, change.Id)].FirstOrDefault()?.Title;
+            return $"{change.Kind} · {title ?? change.Id}";
+        }
+        var safe = plan.CapabilityChanges.Select(x => new ReviewChange(x.Action, Display(x)))
+            .OrderBy(x => x.Action switch { "新增" => 0, "更新" => 1, _ => 2 })
+            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        SafeChangesTitle.Text = $"能力变更（{safe.Length} 项）";
         SafeRows.ItemsSource = safe;
         foreach (var edit in plan.Conflicts)
         {
@@ -1656,6 +1653,8 @@ public partial class MainWindow : Window
         };
         _plan.Checked = new(_root!, edits, conflicts ? new[] { edit } : Array.Empty<FileEdit>())
         {
+            CapabilityChanges = conflicts ? [] : [new("技能", "review-summary", "新增"),
+                new("MCP", "demo", "更新"), new("工具", "old-check", "移除")],
             Manual = conflicts ? new[] { new ManualIssue(".demo/config.toml", "demo", "MCP 应保留", "核对手工设置") } : Array.Empty<ManualIssue>(),
             Recoveries = conflicts ? new[] { "恢复 MCP 本地记录" } : Array.Empty<string>(),
             OnlineMcp = new[] { new OnlineRegistration("example", "https://example.test/mcp", "TEAM_MCP_AUTH", new[] { "样例客户端" }) },
@@ -1675,8 +1674,10 @@ public partial class MainWindow : Window
     {
         PrepareReviewFixture(conflicts: false);
         if (ConflictArea.Visibility != Visibility.Collapsed || NoReviewChanges.Visibility != Visibility.Collapsed ||
+            !Equals(AdvancedReviewDetails.Header, "部署变更") ||
+            !SafeRows.Items.Cast<ReviewChange>().Select(row => row.Name).SequenceEqual(["技能 · review-summary", "MCP · demo", "工具 · old-check"]) ||
             SafeRows.Items.Cast<ReviewChange>().Select(row => row.Action).SequenceEqual(new[] { "新增", "更新", "移除" }) == false)
-            throw new InvalidOperationException("无冲突时应只显示实际文件与依赖改动。");
+            throw new InvalidOperationException("无冲突时应只显示实际能力与依赖改动。");
         var edit = PrepareReviewFixture(conflicts: true);
         var checkedPlan = _shownReview!;
         var report = (StackPanel)ConflictArea.Parent;
@@ -1690,14 +1691,14 @@ public partial class MainWindow : Window
             !dependencyRow.Children.OfType<TextBlock>().Any(x => x.Text.Contains("当前 3.9.0 → 安装后 3.13.17")))
             throw new InvalidOperationException("确认页环境区只应列出需要安装的依赖。");
         if (OnlineNotice.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("部署详情不应展示在线 MCP 提示卡片。");
+            throw new InvalidOperationException("部署变更不应展示在线 MCP 提示卡片。");
         var card = (StackPanel)((Border)ConflictRows.Children[0]).Child;
         var detail = (Expander)card.Children[1];
         detail.IsExpanded = true;
         var frame = (Border)detail.Content;
         var diffScroll = (ScrollViewer)frame.Child;
         var rendered = ((StackPanel)diffScroll.Content).Children.OfType<TextBlock>().ToArray();
-        if (ConflictArea.Visibility != Visibility.Visible || SafeArea.Visibility != Visibility.Visible ||
+        if (ConflictArea.Visibility != Visibility.Visible || SafeArea.Visibility != Visibility.Collapsed ||
             ManualArea.Visibility != Visibility.Visible || !NextButton.IsEnabled || _conflictChoices[edit.Relative].IsChecked == true ||
             !rendered.Any(line => line.Text == "- 旧行" && line.Background is System.Windows.Media.SolidColorBrush { Color.R: 255 }) ||
             !rendered.Any(line => line.Text == "+ 新行" && line.Background is System.Windows.Media.SolidColorBrush { Color.G: 247 }))
