@@ -155,4 +155,11 @@ $null=RunCli 0 @('apply','--plan-id',$codexOnlyPlan.planId,'--role','review','--
 Need ((Test-Path -LiteralPath $claudeSkill) -and ([IO.File]::ReadAllText($claudeMcp) -eq $claudeMcpBefore)) 'unselected claude files preserved after re-deploy'
 $partialState=Get-Content -LiteralPath (Join-Path $bundle '.deployment-state\portable.json') -Raw | ConvertFrom-Json
 Need (($partialState.Tools -join ',') -eq 'codex' -and $null -ne $partialState.Mcp.claude) 'state records only selected clients while keeping unselected MCP ownership'
+$wbArgs=@('--role','review','--client','codex','--client','workbuddy')
+$wbPlan=(RunCli 0 (@('plan') + $wbArgs)).preview
+$wbResult=RunCli 2 (@('apply','--plan-id',$wbPlan.planId) + $wbArgs)
+Need ($wbResult.result.partial -and ($wbResult.result | ConvertTo-Json -Depth 8) -match 'fixture-remote') 'WorkBuddy requires manual bearer authentication'
+Need (Test-Path -LiteralPath (Join-Path $project '.workbuddy/skills/project-check/SKILL.md')) 'WorkBuddy desktop skill deployed'
+Need (!(Test-Path -LiteralPath (Join-Path $project '.codebuddy/skills'))) 'no CodeBuddy skills created'
+Need (Test-Path -LiteralPath (Join-Path $project '.workbuddy/mcp.json')) 'WorkBuddy MCP path unchanged'
 Write-Output 'DIRECTORY-ONLY REGRESSION TESTS PASSED'

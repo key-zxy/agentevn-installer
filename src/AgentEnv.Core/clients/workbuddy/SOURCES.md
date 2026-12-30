@@ -1,3 +1,9 @@
+# WorkBuddy 桌面端
+
+项目技能部署到 `.workbuddy/skills/<name>/SKILL.md`。[官方 FAQ](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/FAQ) 说明项目技能保存在项目的 `.workbuddy` 目录下，完整路径参考 [openKylin 接入示例](https://www.openkylin.top/news/4176-cn.html)。升级保留原 `.codebuddy/skills` 文件，避免影响 CodeBuddy。
+
+沿用 `.workbuddy/mcp.json`，桌面端是否自动加载仍需实机验证。
+
 # 官方图标来源
 
 本目录 icon.png 使用下列官方资源，保持原图形与比例，不联网加载。

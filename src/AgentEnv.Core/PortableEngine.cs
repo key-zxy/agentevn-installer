@@ -28,9 +28,16 @@ internal static partial class PortableEngine
         var value = JsonSerializer.Deserialize<InstallState>(File.ReadAllBytes(file)) ??
             throw new InvalidDataException("无法解析本地部署记录。");
         if (value.Files == null || value.RuleFiles == null || value.Mcp == null || value.Tools == null || value.Optional == null || value.OptionalTools == null || value.OptionalMcp == null || value.RoleVersions == null ||
-            value.AdapterKeys == null ||
-            value.Files.Keys.Any(p => !AllowedOwnedPath(p, catalog)))
+            value.AdapterKeys == null)
             throw new InvalidDataException("本地部署记录包含无法验证的路径；如移走了本地 Agent 清单，请先恢复原清单。");
+        // Old WorkBuddy releases targeted CodeBuddy. Relinquish ownership without touching its files.
+        foreach (var path in value.Files.Keys.ToArray())
+        {
+            if (AllowedOwnedPath(path, catalog)) continue;
+            if (!path.StartsWith(".codebuddy/skills/", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("本地部署记录包含无法验证的路径；如移走了本地 Agent 清单，请先恢复原清单。");
+            value.Files.Remove(path);
+        }
         foreach (var id in value.Tools.Union(value.AdapterKeys.Keys))
         {
             if (!catalog.TryGetValue(id, out var adapter))

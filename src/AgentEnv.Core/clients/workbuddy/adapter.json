@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "workbuddy",
   "label": "WorkBuddy",
-  "skillsDir": ".codebuddy/skills",
+  "skillsDir": ".workbuddy/skills",
   "mcpPath": ".workbuddy/mcp.json",
   "mcpFormat": "json-stdio",
   "codec": "bundled/workbuddy",

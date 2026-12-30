@@ -111,6 +111,31 @@ Scenario("locked");
     Console.WriteLine("PASS Antigravity client adapter");
 }
 
+{
+    var wb = ClientAdapters.BuiltIns["workbuddy"];
+    Require(wb.Skills == ".workbuddy/skills" && wb.Mcp == ".workbuddy/mcp.json", "WorkBuddy desktop paths");
+    var root = Directory.CreateTempSubdirectory("agentenv-workbuddy-");
+    try
+    {
+        var state = Path.Combine(root.FullName, PortableEngine.StatePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(state)!);
+        const string old = ".codebuddy/skills/demo/SKILL.md";
+        const string other = ".agents/skills/demo/SKILL.md";
+        var legacy = Path.Combine(root.FullName, old);
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        File.WriteAllText(legacy, "local edits");
+        File.WriteAllText(state, System.Text.Json.JsonSerializer.Serialize(new InstallState
+        {
+            Tools = ["workbuddy", "codex"], Files = { [old] = "old", [other] = "keep" }
+        }));
+        var migrated = PortableEngine.GetState(root.FullName);
+        Require(migrated.Files.Count == 1 && migrated.Files[other] == "keep" &&
+            File.ReadAllText(legacy) == "local edits", "WorkBuddy migration preserves CodeBuddy and Codex");
+        Console.WriteLine("PASS WorkBuddy desktop migration");
+    }
+    finally { root.Delete(true); }
+}
+
 var probe = Directory.CreateTempSubdirectory("agentenv-ps-");
 try
 {
