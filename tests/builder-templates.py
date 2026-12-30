@@ -11,7 +11,7 @@ builder = Path(__file__).resolve().parents[1] / ".agents/skills/agentenv-builder
 entry = (builder / "SKILL.md").read_text(encoding="utf-8")
 assert entry.split("---", 2)[1].splitlines()[1] == "name: agentenv-builder"
 for reference in re.findall(r"\((references/[^)]+)\)", entry):
-    assert (builder / reference).is_file(), reference
+    assert (builder / reference.split("#")[0]).is_file(), reference
 with tempfile.TemporaryDirectory(prefix="agentenv-builder-check-") as tmp:
     root = Path(tmp)
     def put(path, content):
@@ -46,5 +46,9 @@ with tempfile.TemporaryDirectory(prefix="agentenv-builder-check-") as tmp:
     assert {s["id"] for s in extended["toolSetups"]} == {"catalog-ps", "catalog-py", "catalog-npm"}, extended
     assert "https://mcp.example.invalid/mcp" in json.dumps(extended), extended
     plan("example-agent", "--no-optional")
+    export = plan("workbuddy", "--client", "codex", "--client", "cursor", "--tool", "export-demo")
+    step = next(s for s in export["toolSetups"] if s["id"] == "export-demo")
+    assert step["skillTargets"] == [".agents/skills", ".workbuddy/skills"], step
+    assert set(step["writes"]) == {"agentenv/tools/export-demo/bin", *step["skillTargets"]}
     assert not (root / "agentenv" / ".deployment-state").exists()
 print("PASS: documented environment, tools, MCP modes and client adapter preview read-only")

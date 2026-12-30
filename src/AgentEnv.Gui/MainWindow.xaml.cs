@@ -794,6 +794,8 @@ public partial class MainWindow : Window
     {
         var installs = new List<ReviewChange>();
         var automatic = AutomaticSetups(plan);
+        foreach (var setup in automatic.Where(s => s.SkillTargets is { Length: > 0 }))
+            installs.Add(new("分发技能", $"{setup.Label} → {string.Join("、", setup.SkillTargets!)}（保留同名项）"));
         foreach (var item in plan.Inventory.Where(i => i.Kind == CapabilityKind.Tool &&
             automatic.Any(x => x.Id.Equals(i.Id, StringComparison.OrdinalIgnoreCase))))
         {

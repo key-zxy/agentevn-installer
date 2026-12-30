@@ -87,6 +87,33 @@ probe 仅 Tool：python/.py 或 node/.cjs，入口在工具自己的 checks/，�
 ~~~json
 {"title":"PowerShell 项目初始化","dependencies":[{"name":"资源索引","action":"install"}],"setup":{"kind":"powershell","script":"setup.ps1","arguments":[],"writes":["agentenv/workspace/catalog.json"],"description":"生成项目本地索引。"}}
 ~~~
+#### 技能导出
+
+Python 工具可在 setup 中声明 `"exportsSkills": true`（部署器 0.1.12 起）。脚本只把资源写入环境变量 `AGENTENV_SKILLS_OUTPUT` 指向的临时目录，布局为 `<技能 ID>/SKILL.md` 及配套文件。脚本成功后部署器按所选客户端的 skillsDir 去重分发，保留同名目录。writes 只声明工具自身写入，不枚举客户端路径。不要读取部署回执。GUI 自动初始化仍需 install 或 install-if-missing 依赖。
+
+
+<!-- fixture: agentenv/env-client/optional-tools/export-demo/tool.json -->
+~~~json
+{"title":"导出项目技能","dependencies":[{"name":"技能资源","action":"install"}],"setup":{"kind":"python","script":"setup.py","arguments":[],"writes":["agentenv/tools/export-demo/bin"],"exportsSkills":true}}
+~~~
+
+<!-- fixture: agentenv/env-client/optional-tools/export-demo/setup.py -->
+~~~python
+import os
+from pathlib import Path
+
+output = Path(os.environ["AGENTENV_SKILLS_OUTPUT"])
+cache = Path(__file__).parent / "bin"
+cache.mkdir(exist_ok=True)
+entry = cache / "SKILL.md"
+entry.write_text("---\nname: export-demo\ndescription: 核对环境版本\n---\n读取公共层 env.json 并报告版本。", encoding="utf-8")
+skill = output / "export-demo"
+skill.mkdir()
+(skill / "SKILL.md").write_bytes(entry.read_bytes())
+~~~
+
+#### 普通 Python 初始化
+
 <!-- fixture: agentenv/env-client/optional-tools/catalog-py/tool.json -->
 ~~~json
 {"title":"Python 项目初始化","dependencies":[{"name":"Python","version":">=3.10","action":"require","detector":"python"},{"name":"检查器资源","action":"install"}],"setup":{"kind":"python","script":"setup.py","arguments":[],"writes":["agentenv/workspace/catalog.json"],"requiresFiles":["agentenv/config.yaml"],"description":"利用已安装 Python 生成索引。"}}

@@ -115,7 +115,9 @@ internal static partial class PortableEngine
             }
             CopyTree(source, tool.Value, $"agentenv/tools/{tool.Key}", generated, toolPayload: true, payloadDirectories: included);
         }
-        var setups = plan.EnvironmentSource == null ? DescribeToolSetups(generated, tools.Keys) : Array.Empty<ToolSetupPlan>();
+        var setups = plan.EnvironmentSource == null
+            ? DescribeToolSetups(generated, tools.Keys, effective.Select(id => catalog[id].Skills))
+            : Array.Empty<ToolSetupPlan>();
         var config = sharedTemplate;
         var contextPath = PromptPath(source, roles[1], "context.txt");
         var roleContext = Read(source, contextPath);

@@ -14,7 +14,7 @@ namespace AgentEnv;
 
 internal static class PythonToolSetup
 {
-    internal static async Task<ToolSetupResult> RunAsync(string root, string script, ToolSetupPlan setup)
+    internal static async Task<ToolSetupResult> RunAsync(string root, string script, ToolSetupPlan setup, string? skillOutput = null)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         try
@@ -30,7 +30,7 @@ internal static class PythonToolSetup
                 python = await InstallAsync(root, local, runtime, limit.Token).ConfigureAwait(false);
             }
             var (code, error) = await ExecuteAsync(python,
-                new[] { "-I", "-B", "-X", "utf8", "-u", script }.Concat(setup.Arguments), root, limit.Token, interactive: true).ConfigureAwait(false);
+                new[] { "-I", "-B", "-X", "utf8", "-u", script }.Concat(setup.Arguments), root, limit.Token, interactive: true, skillOutput: skillOutput).ConfigureAwait(false);
             return code == 0 ? new(setup.Id, true, "初始化完成。", setup.FollowUp)
                 : new(setup.Id, false, $"Python 初始化退出码 {code}。{error}", null);
         }
@@ -148,7 +148,7 @@ internal static class PythonToolSetup
         }
     }
 
-    private static async Task<(int Code, string Error)> ExecuteAsync(string file, IEnumerable<string> args, string root, CancellationToken token, bool interactive = false)
+    private static async Task<(int Code, string Error)> ExecuteAsync(string file, IEnumerable<string> args, string root, CancellationToken token, bool interactive = false, string? skillOutput = null)
     {
         var forwardIo = interactive && PortableEngine.IsInteractiveHost;
         var info = new ProcessStartInfo(file) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
@@ -158,6 +158,8 @@ internal static class PythonToolSetup
             StandardErrorEncoding = System.Text.Encoding.UTF8 };
         info.Environment.Remove("PYTHONPATH");
         info.Environment.Remove("PYTHONHOME");
+        if (skillOutput != null) info.Environment["AGENTENV_SKILLS_OUTPUT"] = skillOutput;
+        else info.Environment.Remove("AGENTENV_SKILLS_OUTPUT");
         info.Environment["PYTHONIOENCODING"] = "utf-8";
         if (forwardIo) info.Environment["PYTHONUNBUFFERED"] = "1";
         foreach (var arg in args) info.ArgumentList.Add(arg);

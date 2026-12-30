@@ -12,7 +12,8 @@ namespace AgentEnv;
 
 internal sealed record ToolSetupPlan(string Id, string Label, string Script, string[] Arguments,
     string[] Writes, string SetupId, string? FollowUp, string? Description = null, string Kind = "powershell",
-    PythonRuntimePlan? PythonRuntime = null, string[]? RequiresFiles = null, string? Registry = null, string? VerifyScript = null);
+    PythonRuntimePlan? PythonRuntime = null, string[]? RequiresFiles = null, string? Registry = null, string? VerifyScript = null,
+    string[]? SkillTargets = null);
 internal sealed record PythonRuntimePlan(string Version, string Url, string Sha256);
 internal sealed record ToolSetupResult(string Id, bool Ok, string Message, string? FollowUp);
 internal sealed record ToolSetupPromptOption(string Id, string Label);
@@ -23,7 +24,7 @@ internal sealed record ToolSetupPrompt(string Type, string? Title = null, string
 
 internal static partial class PortableEngine
 {
-    private static ToolSetupPlan[] DescribeToolSetups(Dictionary<string, byte[]> generated, IEnumerable<string> tools)
+    private static ToolSetupPlan[] DescribeToolSetups(Dictionary<string, byte[]> generated, IEnumerable<string> tools, IEnumerable<string> skillRoots)
     {
         var items = new List<ToolSetupPlan>();
         foreach (var id in tools.Order(StringComparer.Ordinal))
@@ -31,13 +32,13 @@ internal static partial class PortableEngine
             var prefix = $"agentenv/tools/{id}/";
             var files = generated.Where(x => x.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(x => x.Key, x => Digest(x.Value), StringComparer.OrdinalIgnoreCase);
-            var item = ParseSetup(id, generated[prefix + "tool.json"], files);
+            var item = ParseSetup(id, generated[prefix + "tool.json"], files, skillRoots);
             if (item != null) items.Add(item);
         }
         return items.ToArray();
     }
 
-    private static ToolSetupPlan? ParseSetup(string id, byte[] metadata, IDictionary<string, string> files)
+    private static ToolSetupPlan? ParseSetup(string id, byte[] metadata, IDictionary<string, string> files, IEnumerable<string> skillRoots)
     {
         if (!RegexToolId(id)) throw new InvalidDataException("无效的 Tool ID。");
         if (JsonNode.Parse(Text(metadata)) is not JsonObject tool) throw new InvalidDataException($"无效的 Tool 清单：{id}。");
@@ -47,7 +48,7 @@ internal static partial class PortableEngine
             return null;
         }
         if (tool["setup"] is not JsonObject setup ||
-            setup.Any(k => k.Key is not ("kind" or "script" or "arguments" or "writes" or "label" or "followUp" or "description" or "runtime" or "requiresFiles" or "registry" or "verifyScript")) ||
+            setup.Any(k => k.Key is not ("kind" or "script" or "arguments" or "writes" or "label" or "followUp" or "description" or "runtime" or "requiresFiles" or "registry" or "verifyScript" or "exportsSkills")) ||
             (string?)setup["kind"] is not ("powershell" or "python" or "npm"))
             throw new InvalidDataException($"Tool {id} 的 setup 需要声明 powershell、python 或 npm 类型。");
         var kind = (string)setup["kind"]!;
@@ -104,7 +105,17 @@ internal static partial class PortableEngine
         else if (registry != null || verify != null)
             throw new InvalidDataException($"Tool {id} 仅 npm 初始化支持 registry 与 verifyScript。");
         var digest = Digest(JsonSerializer.SerializeToUtf8Bytes(files.OrderBy(x => x.Key, StringComparer.Ordinal), Json));
-        return new(id, (string?)setup["label"] ?? id, script, args, writes, digest, (string?)setup["followUp"], CapabilityDependency.Field(setup, "description", id, 480), kind, python, requires, registry, verify);
+        string[]? targets = null;
+        if (setup.ContainsKey("exportsSkills"))
+        {
+            if (kind != "python" || setup["exportsSkills"] is not JsonValue flag || !flag.TryGetValue<bool>(out var enabled) || !enabled)
+                throw new InvalidDataException($"Tool {id} 仅 Python 初始化支持 exportsSkills: true。");
+            targets = skillRoots.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
+            if (targets.Length == 0) throw new InvalidDataException("未选择技能目标。");
+            writes = writes.Union(targets, StringComparer.OrdinalIgnoreCase).ToArray();
+            digest = Digest(JsonSerializer.SerializeToUtf8Bytes(new { digest, targets }));
+        }
+        return new(id, (string?)setup["label"] ?? id, script, args, writes, digest, (string?)setup["followUp"], CapabilityDependency.Field(setup, "description", id, 480), kind, python, requires, registry, verify, targets);
     }
 
     internal const string PromptPrefix = "AGENTENV_PROMPT:";
@@ -158,7 +169,8 @@ internal static partial class PortableEngine
     internal static ToolSetupPlan GetToolSetup(string root, string id)
     {
         if (!RegexToolId(id)) throw new InvalidDataException("无效的 Tool ID。");
-        var state = GetState(root);
+        var catalog = ClientAdapters.Load(root);
+        var state = GetState(root, catalog);
         var prefix = $"agentenv/tools/{id}/";
         if (state.SetupTools == null || !state.SetupTools.TryGetValue(id, out var approved))
             throw new InvalidDataException("没有本地环境已部署的初始化记录。请先从可信本地环境部署；外部来源不会注册脚本。");
@@ -177,7 +189,8 @@ internal static partial class PortableEngine
             if (Read(root, path) is not { } bytes || Digest(bytes) != hash)
                 throw new InvalidDataException($"工具内容被保留、缺失或已变更：{path}。请检查后重新部署。");
         var declaration = Read(root, prefix + "tool.json") ?? throw new InvalidDataException("找不到工具清单。");
-        var setup = ParseSetup(id, declaration, files) ?? throw new InvalidDataException("工具没有声明初始化。");
+        var setup = ParseSetup(id, declaration, files, state.Tools.Select(client => catalog[client].Skills))
+            ?? throw new InvalidDataException("工具没有声明初始化。");
         if (setup.SetupId != approved) throw new InvalidDataException("初始化内容已变化，请重新部署。");
         foreach (var path in setup.Writes) _ = Safe(root, path);
         return setup;
@@ -198,7 +211,9 @@ internal static partial class PortableEngine
         if (setup.Kind == "npm")
             return await NpmToolSetup.RunAsync(root, script, setup, lockEvidence.Single()).ConfigureAwait(false);
         if (setup.Kind == "python")
-            return await PythonToolSetup.RunAsync(root, script, setup).ConfigureAwait(false);
+            return setup.SkillTargets is { } targets
+                ? await RunSkillExportAsync(root, script, setup, targets).ConfigureAwait(false)
+                : await PythonToolSetup.RunAsync(root, script, setup).ConfigureAwait(false);
         var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
             "WindowsPowerShell", "v1.0", "powershell.exe");
         if (!OperatingSystem.IsWindows() || !File.Exists(executable))
