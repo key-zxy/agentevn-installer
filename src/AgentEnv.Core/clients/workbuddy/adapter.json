@@ -3,6 +3,9 @@
   "id": "workbuddy",
   "label": "WorkBuddy",
   "skillsDir": ".workbuddy/skills",
+  "legacySkillsDirs": [
+    ".codebuddy/skills"
+  ],
   "mcpPath": ".workbuddy/mcp.json",
   "mcpFormat": "json-stdio",
   "codec": "bundled/workbuddy",

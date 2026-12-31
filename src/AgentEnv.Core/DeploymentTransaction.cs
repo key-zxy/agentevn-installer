@@ -130,10 +130,47 @@ internal static partial class PortableEngine
     private static void Put(string root, string relative, byte[]? bytes)
     {
         var path = Safe(root, relative);
-        if (bytes == null) { File.Delete(path); return; }
+        if (bytes == null)
+        {
+            File.Delete(path);
+            PruneEmptyDirectories(root, Path.GetDirectoryName(path));
+            return;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".env-" + Guid.NewGuid().ToString("N");
         try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, true); }
         finally { File.Delete(temp); }
+    }
+
+    private static void PruneEmptyDirectories(string root, string? directory)
+    {
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            rootFull,
+            Path.Combine(rootFull, "agentenv"),
+            Path.Combine(rootFull, "agentenv", "specs"),
+            Path.Combine(rootFull, "agentenv", "tools"),
+            Path.Combine(rootFull, "agentenv", "workspace"),
+            Path.Combine(rootFull, "agentenv", ".deployment-state")
+        };
+        var current = directory == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        while (!string.IsNullOrEmpty(current) &&
+               current.StartsWith(rootFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+               !keep.Contains(current))
+        {
+            try
+            {
+                if (!Directory.Exists(current)) break;
+                if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)) break;
+                if (Directory.EnumerateFileSystemEntries(current).Any()) break;
+                Directory.Delete(current, recursive: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                break;
+            }
+            current = Path.GetDirectoryName(current);
+        }
     }
 }

@@ -123,6 +123,15 @@ internal static partial class PortableEngine
         else Add(Health.Unknown, "环境包对照", "没有可用的环境来源，不能判断更新。可以仍然查看本机的检查结果。");
         rows.AddRange(monitored.Values);
 
+        foreach (var duplicate in DetectDuplicateSkills(root, catalog, clients))
+        {
+            var paths = string.Join("、", duplicate.Paths);
+            Add(Health.Attention, $"{duplicate.Root} · 同名技能 {duplicate.Name}",
+                duplicate.LegacyPath
+                    ? $"旧客户端路径存在同名技能残留：{paths}。请核对并清理旧版。"
+                    : $"检测到多份同名技能定义：{paths}。请保留最新版并移除其余旧版。");
+        }
+
         foreach (var client in clients.Where(catalog.ContainsKey).Select(id => catalog[id]).Where(a => a.Shape != McpShape.None))
             InspectRegistration(root, client, expected, state, Add);
 

@@ -162,4 +162,19 @@ Need ($wbResult.result.partial -and ($wbResult.result | ConvertTo-Json -Depth 8)
 Need (Test-Path -LiteralPath (Join-Path $project '.workbuddy/skills/project-check/SKILL.md')) 'WorkBuddy desktop skill deployed'
 Need (!(Test-Path -LiteralPath (Join-Path $project '.codebuddy/skills'))) 'no CodeBuddy skills created'
 Need (Test-Path -LiteralPath (Join-Path $project '.workbuddy/mcp.json')) 'WorkBuddy MCP path unchanged'
+
+# Skill migration cleanup and structured skill summary over CLI protocol.
+Put 'agentenv\env-review\skills\project-check\nested-old\SKILL.md' "---`nname: nested-old`ndescription: old nested`n---`n# Nested"
+$v1Plan=(RunCli 0 @('plan','--role','review','--client','codex','--skill','notes')).preview
+$v1Res=(RunCli 0 @('apply','--plan-id',$v1Plan.planId,'--role','review','--client','codex','--skill','notes')).result
+Need (Test-Path -LiteralPath (Join-Path $project '.agents/skills/project-check/nested-old/SKILL.md')) 'nested old skill installed'
+Remove-Item -LiteralPath (Join-Path $project 'agentenv\env-review\skills\project-check\nested-old') -Recurse -Force
+Put 'agentenv\env-review\optional-skills\nested-old\SKILL.md' "---`nname: nested-old`ndescription: latest`n---`n# Latest"
+$migPlan=(RunCli 0 @('plan','--role','review','--client','codex','--skill','nested-old')).preview
+Need ($migPlan.skillSummary.cleaned -eq 1 -and $migPlan.skillSummary.duplicateConflicts -eq 0) 'preview reports cleaned historical skill and zero duplicates'
+$migRes=(RunCli 0 @('apply','--plan-id',$migPlan.planId,'--role','review','--client','codex','--skill','nested-old')).result
+Need (!$migRes.partial -and $migRes.skillSummary.cleaned -eq 1 -and $migRes.skillSummary.duplicateConflicts -eq 0) 'apply reports cleaned historical skill'
+Need (!(Test-Path -LiteralPath (Join-Path $project '.agents/skills/project-check/nested-old'))) 'old nested skill directory cleaned up'
+Need (Test-Path -LiteralPath (Join-Path $project '.agents/skills/nested-old/SKILL.md')) 'new migrated skill installed'
+Need (Test-Path -LiteralPath (Join-Path $project '.agents/skills/notes/SKILL.md')) 'unselected existing optional skill preserved on same-role redeploy'
 Write-Output 'DIRECTORY-ONLY REGRESSION TESTS PASSED'

@@ -187,7 +187,7 @@ internal static class Entry
                     .Select(x => new WireChange(x.Relative, x.Before == null ? "create" : x.After == null ? "remove" : "update",
                         conflicts.Contains(x.Relative))).ToArray(),
                     opts.Has("--details") ? snapshot.Conflicts.ToArray() : null,
-                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray(), snapshot.McpOverrides.ToArray(), snapshot.ToolSetups, snapshot.Inventory, snapshot.CapabilityChanges);
+                    snapshot.OnlineMcp.ToArray(), snapshot.Manual.ToArray(), snapshot.Recoveries.ToArray(), snapshot.McpOverrides.ToArray(), snapshot.ToolSetups, snapshot.Inventory, snapshot.CapabilityChanges, snapshot.SkillSummary);
                 if (json) Write(new { protocolVersion = Protocol, preview, log = lines });
                 else
                 {
@@ -197,6 +197,8 @@ internal static class Entry
                     foreach (var step in preview.ToolSetups) Console.WriteLine($"可选工具初始化：{step.Label}（部署后使用 setup-tool）");
                     foreach (var option in preview.McpOverrides) Console.WriteLine($"MCP 替换选项：{option.Key}");
                     foreach (var issue in preview.Manual) Console.WriteLine($"manual   {issue.Path}: {issue.Reason}");
+                    if (preview.SkillSummary is { } summary)
+                        Console.WriteLine($"技能汇总：新增技能 {summary.Added} 个 · 更新技能 {summary.Updated} 个 · 清理历史版本 {summary.Cleaned} 个 · 存在本地修改，已跳过 {summary.SkippedModified} 个 · 同名技能冲突 {summary.DuplicateConflicts} 个");
                     Console.WriteLine("只读预览，没有写入项目。");
                 }
                 return 0;
@@ -213,7 +215,8 @@ internal static class Entry
             if (approvals.Any(x => !conflicts.Contains(x))) throw new ArgumentException("覆盖清单中有路径不属于本次冲突。");
             var kept = conflicts.Except(approvals, StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
             PortableEngine.Apply(snapshot, lines.Add, approvals);
-            var result = new WireApply(digest, kept.Length > 0 || snapshot.Manual.Count > 0, kept, snapshot.Manual.ToArray(), lines.ToArray());
+            var skillSummary = PortableEngine.SummarizeAppliedSkills(snapshot, approvals);
+            var result = new WireApply(digest, kept.Length > 0 || snapshot.Manual.Count > 0, kept, snapshot.Manual.ToArray(), lines.ToArray(), skillSummary);
             if (json) Write(new { protocolVersion = Protocol, result });
             else
             {
@@ -221,6 +224,11 @@ internal static class Entry
                 foreach (var path in result.Kept) Console.WriteLine($"保留本机：{path}");
                 foreach (var item in result.Manual) Console.WriteLine($"需手工处理：{item.Path} · {item.Reason}");
                 Console.WriteLine(result.Partial ? "部分部署完成。" : "部署完成。");
+                Console.WriteLine($"新增技能 {skillSummary.Added} 个");
+                Console.WriteLine($"更新技能 {skillSummary.Updated} 个");
+                Console.WriteLine($"清理历史版本 {skillSummary.Cleaned} 个");
+                Console.WriteLine($"存在本地修改，已跳过 {skillSummary.SkippedModified} 个");
+                Console.WriteLine($"同名技能冲突 {skillSummary.DuplicateConflicts} 个");
             }
             return result.Partial ? 2 : 0;
         }

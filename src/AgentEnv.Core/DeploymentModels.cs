@@ -39,6 +39,9 @@ internal sealed record FileEdit(string Relative, byte[]? Before, byte[]? After);
 internal sealed record OnlineRegistration(string Id, string Url, string? CredentialName, string[] Clients);
 internal sealed record McpOverride(string Key, string Path, string Id);
 internal sealed record ManualIssue(string Path, string? Item, string Reason, string Help);
+internal sealed record SkillDuplicateConflict(string Name, string Root, string[] Paths, bool LegacyPath = false);
+internal sealed record SkillDeploySummary(int Added, int Updated, int Cleaned, int SkippedModified, int DuplicateConflicts,
+    SkillDuplicateConflict[]? Duplicates = null);
 internal sealed record InventoryItem(CapabilityKind Kind, string Id, string Title, string Action, CapabilityDependency[] Dependencies);
 internal sealed record PortableTransaction(string Root, IReadOnlyList<FileEdit> Edits, IReadOnlyList<FileEdit> Conflicts)
 {
@@ -51,6 +54,12 @@ internal sealed record PortableTransaction(string Root, IReadOnlyList<FileEdit> 
     internal InventoryItem[] Inventory { get; init; } = [];
     internal CapabilityChange[] CapabilityChanges { get; init; } = [];
     internal ToolSetupPlan[] ToolSetups { get; init; } = Array.Empty<ToolSetupPlan>();
+    internal SkillDeploySummary? SkillSummary { get; init; }
+    internal IReadOnlySet<string> ProtectedFiles { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    internal IReadOnlySet<string> SelectedSkillRoots { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    internal IReadOnlySet<string> AllSkillRoots { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    internal IReadOnlyDictionary<string, ClientAdapter>? Catalog { get; init; }
+    internal string[] SelectedClients { get; init; } = Array.Empty<string>();
     internal InstallState? Baseline { get; init; }
     internal int SafeFileCount => Edits.Count(x => x.Relative != PortableEngine.StatePath) - Conflicts.Count;
 }

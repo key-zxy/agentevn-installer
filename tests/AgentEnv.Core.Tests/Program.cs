@@ -113,25 +113,196 @@ Scenario("locked");
 
 {
     var wb = ClientAdapters.BuiltIns["workbuddy"];
-    Require(wb.Skills == ".workbuddy/skills" && wb.Mcp == ".workbuddy/mcp.json", "WorkBuddy desktop paths");
+    Require(wb.Skills == ".workbuddy/skills" && wb.Mcp == ".workbuddy/mcp.json" &&
+        wb.LegacySkillRoots.SequenceEqual([".codebuddy/skills"]), "WorkBuddy desktop paths and legacy skills dir");
     var root = Directory.CreateTempSubdirectory("agentenv-workbuddy-");
     try
     {
-        var state = Path.Combine(root.FullName, PortableEngine.StatePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(state)!);
-        const string old = ".codebuddy/skills/demo/SKILL.md";
-        const string other = ".agents/skills/demo/SKILL.md";
-        var legacy = Path.Combine(root.FullName, old);
-        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
-        File.WriteAllText(legacy, "local edits");
-        File.WriteAllText(state, System.Text.Json.JsonSerializer.Serialize(new InstallState
+        var p = root.FullName;
+        void WriteRel(string rel, string text)
         {
-            Tools = ["workbuddy", "codex"], Files = { [old] = "old", [other] = "keep" }
+            var full = Path.Combine(p, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text, new UTF8Encoding(false));
+        }
+        static string Sha(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        WriteRel("agentenv/env-common/env.json", """{"schema":1,"id":"common","label":"Common","version":"1.0.0"}""");
+        WriteRel("agentenv/env-design/env.json", """{"schema":1,"id":"design","label":"Design","version":"1.0.0"}""");
+        WriteRel("agentenv/env-design/skills/new-skill/SKILL.md", "---\nname: new-skill\ndescription: v2\n---\n# New");
+
+        const string oldClean = ".codebuddy/skills/old-clean/SKILL.md";
+        const string oldModified = ".codebuddy/skills/demo/SKILL.md";
+        const string untrackedCodeBuddy = ".codebuddy/skills/codebuddy-only/SKILL.md";
+        const string untrackedDup = ".codebuddy/skills/new-skill/SKILL.md";
+        const string other = ".agents/skills/demo/SKILL.md";
+        WriteRel(oldClean, "---\nname: old-clean\n---\n# Old clean");
+        WriteRel(oldModified, "local edits");
+        WriteRel(untrackedCodeBuddy, "---\nname: codebuddy-only\n---\n# CodeBuddy own");
+        WriteRel(untrackedDup, "---\nname: new-skill\n---\n# Orphaned old copy");
+        WriteRel(other, "keep");
+
+        WriteRel(PortableEngine.StatePath, System.Text.Json.JsonSerializer.Serialize(new InstallState
+        {
+            Role = "design",
+            Version = "1.0.0",
+            CommonVersion = "1.0.0",
+            Tools = ["workbuddy", "codex"],
+            Files =
+            {
+                [oldClean] = Sha("---\nname: old-clean\n---\n# Old clean"),
+                [oldModified] = Sha("original tracked content"),
+                [other] = Sha("keep")
+            }
         }));
-        var migrated = PortableEngine.GetState(root.FullName);
-        Require(migrated.Files.Count == 1 && migrated.Files[other] == "keep" &&
-            File.ReadAllText(legacy) == "local edits", "WorkBuddy migration preserves CodeBuddy and Codex");
-        Console.WriteLine("PASS WorkBuddy desktop migration");
+
+        var migrated = PortableEngine.GetState(p);
+        Require(migrated.Files.Count == 3 && migrated.Files.ContainsKey(oldClean) && migrated.Files.ContainsKey(oldModified),
+            "WorkBuddy state retains legacy hashes for safe hash-verified cleanup");
+
+        // Redeploying codex only must leave WorkBuddy legacy files untouched.
+        var codexOnly = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex"], []), _ => { });
+        Require(!codexOnly.Edits.Any(e => e.Relative.StartsWith(".codebuddy/", StringComparison.OrdinalIgnoreCase)),
+            "Unselected WorkBuddy legacy path is not touched");
+
+        // Redeploying workbuddy cleans hash-verified legacy files, protects modified files, preserves CodeBuddy-owned files, and flags orphaned duplicates.
+        var wbPlan = PortableEngine.Preview(new DeploymentPlan(p, "design", ["workbuddy"], []), _ => { });
+        Require(wbPlan.Edits.Any(e => e.Relative == oldClean && e.After == null), "Hash-verified legacy WorkBuddy file scheduled for cleanup");
+        Require(!wbPlan.Edits.Any(e => e.Relative == oldModified && e.After == null), "Locally modified legacy file is protected");
+        Require(!wbPlan.Edits.Any(e => e.Relative == untrackedCodeBuddy), "Untracked CodeBuddy skill is never touched");
+        Require(!wbPlan.Edits.Any(e => e.Relative == untrackedDup), "Untracked duplicate legacy file is not auto-deleted");
+        Require(wbPlan.SkillSummary is { Cleaned: 1, SkippedModified: 1, DuplicateConflicts: 1 },
+            $"Unexpected WorkBuddy summary: {wbPlan.SkillSummary}");
+        PortableEngine.Apply(wbPlan, _ => { });
+        Require(!File.Exists(Path.Combine(p, oldClean)), "Cleaned legacy file removed from disk");
+        Require(!Directory.Exists(Path.Combine(p, ".codebuddy", "skills", "old-clean")), "Empty legacy skill dir pruned");
+        Require(File.ReadAllText(Path.Combine(p, oldModified)) == "local edits", "Modified legacy file preserved");
+        Require(File.Exists(Path.Combine(p, untrackedCodeBuddy)), "CodeBuddy own skill preserved");
+        Require(File.Exists(Path.Combine(p, ".workbuddy", "skills", "new-skill", "SKILL.md")), "New WorkBuddy skill deployed");
+        Console.WriteLine("PASS WorkBuddy desktop migration and hash-verified legacy cleanup");
+    }
+    finally { root.Delete(true); }
+}
+
+{
+    // Comprehensive skill migration, nested cleanup, optional retention, folder-atomic protection, duplicate detection, and rollback safety.
+    var root = Directory.CreateTempSubdirectory("agentenv-skill-cleanup-");
+    try
+    {
+        var p = root.FullName;
+        string At(string rel) => Path.Combine(p, rel.Replace('/', Path.DirectorySeparatorChar));
+        void WriteRel(string rel, string text)
+        {
+            var full = At(rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text, new UTF8Encoding(false));
+        }
+        static string Sha(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        // Phase 1: Initial deployment (v1.0.0) with nested unity-timeline-share, retired required/optional skills, and kept optional skill.
+        WriteRel("agentenv/env-common/env.json", """{"schema":1,"id":"common","label":"Common","version":"1.0.0"}""");
+        WriteRel("agentenv/env-design/env.json", """{"schema":1,"id":"design","label":"Design","version":"1.0.0"}""");
+        WriteRel("agentenv/env-design/skills/yc-design-acceptance/SKILL.md", "---\nname: yc-design-acceptance\ndescription: v1\n---\n# Accept");
+        WriteRel("agentenv/env-design/skills/yc-design-acceptance/unity-timeline-share/SKILL.md", "---\nname: unity-timeline-share\ndescription: old nested\n---\n# Old nested");
+        WriteRel("agentenv/env-design/skills/yc-design-acceptance/unity-timeline-share/scripts/helper.py", "print('v1')");
+        WriteRel("agentenv/env-design/skills/retired-skill/SKILL.md", "---\nname: retired-skill\n---\n# Retired");
+        WriteRel("agentenv/env-design/optional-skills/keep-opt/SKILL.md", "---\nname: keep-opt\n---\n# Keep opt");
+        WriteRel("agentenv/env-design/optional-skills/retired-opt/SKILL.md", "---\nname: retired-opt\n---\n# Retired opt");
+        WriteRel(".agents/skills/user-custom/SKILL.md", "---\nname: user-custom\n---\n# User installed");
+
+        var initialPlan = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex"], ["keep-opt", "retired-opt"]), _ => { });
+        Require(initialPlan.SkillSummary is { Added: 5, Updated: 0, Cleaned: 0, SkippedModified: 0, DuplicateConflicts: 0 },
+            $"Unexpected initial summary: {initialPlan.SkillSummary}");
+        PortableEngine.Apply(initialPlan, _ => { });
+        Require(File.Exists(At(".agents/skills/yc-design-acceptance/unity-timeline-share/SKILL.md")), "Nested old skill deployed in v1");
+
+        // Seed legacy WorkBuddy .codebuddy/skills files into portable.json as if v0.1.10 deployed them.
+        var stateAfterV1 = PortableEngine.GetState(p);
+        const string legacyTop = ".codebuddy/skills/unity-timeline-share/SKILL.md";
+        const string legacyNested = ".codebuddy/skills/yc-design-acceptance/unity-timeline-share/SKILL.md";
+        const string legacyTopBody = "---\nname: unity-timeline-share\n---\n# Legacy top";
+        const string legacyNestedBody = "---\nname: unity-timeline-share\n---\n# Legacy nested";
+        WriteRel(legacyTop, legacyTopBody);
+        WriteRel(legacyNested, legacyNestedBody);
+        stateAfterV1.Tools = ["codex", "workbuddy"];
+        stateAfterV1.Files[legacyTop] = Sha(legacyTopBody);
+        stateAfterV1.Files[legacyNested] = Sha(legacyNestedBody);
+        File.WriteAllText(At(PortableEngine.StatePath), System.Text.Json.JsonSerializer.Serialize(stateAfterV1));
+
+        // Phase 2: Migrate source to v2.1.1 (move unity-timeline-share to optional-skills, remove retired skills).
+        WriteRel("agentenv/env-design/env.json", """{"schema":1,"id":"design","label":"Design","version":"2.1.1"}""");
+        Directory.Delete(At("agentenv/env-design/skills/yc-design-acceptance/unity-timeline-share"), recursive: true);
+        Directory.Delete(At("agentenv/env-design/skills/retired-skill"), recursive: true);
+        Directory.Delete(At("agentenv/env-design/optional-skills/retired-opt"), recursive: true);
+        WriteRel("agentenv/env-design/optional-skills/unity-timeline-share/SKILL.md", "---\nname: unity-timeline-share\ndescription: v2.1.1\n---\n# Latest");
+
+        var migratePlan = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex", "workbuddy"], ["unity-timeline-share"]), _ => { });
+        // Verify ordering: all non-delete edits come before delete edits, and StatePath is last.
+        var firstDeleteIdx = migratePlan.Edits.ToList().FindIndex(e => e.After == null);
+        var lastWriteIdx = migratePlan.Edits.ToList().FindLastIndex(e => e.After != null && e.Relative != PortableEngine.StatePath);
+        Require(firstDeleteIdx > lastWriteIdx && migratePlan.Edits[^1].Relative == PortableEngine.StatePath,
+            "New skill writes must execute before historical deletions, with portable.json last");
+        Require(migratePlan.SkillSummary is { Cleaned: 5, SkippedModified: 0, DuplicateConflicts: 0 },
+            $"Unexpected migration summary: {migratePlan.SkillSummary}");
+
+        // Simulate failure while writing new version -> rollback must retain all old versions intact.
+        try
+        {
+            PortableEngine.Apply(migratePlan, current =>
+            {
+                if (current == ".agents/skills/unity-timeline-share/SKILL.md")
+                    throw new IOException("simulated write failure");
+            });
+            throw new Exception("Expected failure during migration apply");
+        }
+        catch (IOException ex) when (ex.Message == "simulated write failure") { }
+        Require(File.Exists(At(".agents/skills/yc-design-acceptance/unity-timeline-share/SKILL.md")), "Failed deploy preserves old nested skill");
+        Require(!File.Exists(At(".agents/skills/unity-timeline-share/SKILL.md")), "Failed deploy rolls back new skill");
+
+        // Now apply cleanly.
+        PortableEngine.Apply(migratePlan, _ => { });
+        Require(File.Exists(At(".agents/skills/unity-timeline-share/SKILL.md")), "Latest skill deployed to .agents/skills");
+        Require(File.Exists(At(".workbuddy/skills/unity-timeline-share/SKILL.md")), "Latest skill deployed to .workbuddy/skills");
+        Require(!Directory.Exists(At(".agents/skills/yc-design-acceptance/unity-timeline-share")), "Old nested skill and empty dir cleaned");
+        Require(!Directory.Exists(At(".codebuddy")), "Legacy .codebuddy skills cleaned and empty dir pruned");
+        Require(!Directory.Exists(At(".agents/skills/retired-skill")), "Retired required skill cleaned");
+        Require(!Directory.Exists(At(".agents/skills/retired-opt")), "Retired optional skill cleaned");
+        Require(File.Exists(At(".agents/skills/keep-opt/SKILL.md")), "Unselected existing optional skill preserved");
+        Require(File.Exists(At(".agents/skills/user-custom/SKILL.md")), "User-installed skill untouched");
+
+        var stateAfterV2 = PortableEngine.GetState(p);
+        Require(!stateAfterV2.Files.Keys.Any(k => k.Contains("retired-skill") || k.Contains("retired-opt") ||
+            k.Contains("yc-design-acceptance/unity-timeline-share") || k.StartsWith(".codebuddy/", StringComparison.OrdinalIgnoreCase)),
+            "portable.json cleaned up in sync with disk");
+
+        // Phase 3: Repeat deployment is idempotent.
+        var repeatPlan = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex", "workbuddy"], ["unity-timeline-share"]), _ => { });
+        Require(repeatPlan.Edits.All(e => e.Relative == PortableEngine.StatePath), "Repeat deploy has no file edits");
+        Require(repeatPlan.SkillSummary is { Added: 0, Updated: 0, Cleaned: 0, SkippedModified: 0, DuplicateConflicts: 0 },
+            $"Repeat deploy summary should be all zero: {repeatPlan.SkillSummary}");
+
+        // Phase 4: Local modification in an old skill protects the ENTIRE old skill folder and triggers duplicate conflict warning.
+        WriteRel("agentenv/env-design/skills/old-mod/SKILL.md", "---\nname: shared-skill\n---\n# Old");
+        WriteRel("agentenv/env-design/skills/old-mod/scripts/run.py", "print('keep me')");
+        var modSetup = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex"], ["unity-timeline-share"]), _ => { });
+        PortableEngine.Apply(modSetup, _ => { });
+        WriteRel(".agents/skills/old-mod/SKILL.md", "---\nname: shared-skill\n---\n# User edited");
+
+        Directory.Delete(At("agentenv/env-design/skills/old-mod"), recursive: true);
+        WriteRel("agentenv/env-design/skills/new-mod/SKILL.md", "---\nname: shared-skill\n---\n# New");
+        var dupPlan = PortableEngine.Preview(new DeploymentPlan(p, "design", ["codex"], ["unity-timeline-share"]), _ => { });
+        Require(!dupPlan.Edits.Any(e => e.Relative.StartsWith(".agents/skills/old-mod/", StringComparison.OrdinalIgnoreCase)),
+            "Modified old skill protects its entire folder including unmodified scripts");
+        Require(dupPlan.SkillSummary is { Added: 1, Cleaned: 0, SkippedModified: 1, DuplicateConflicts: 1 },
+            $"Unexpected modified+duplicate summary: {dupPlan.SkillSummary}");
+        PortableEngine.Apply(dupPlan, _ => { });
+        Require(File.Exists(At(".agents/skills/old-mod/scripts/run.py")), "Unmodified helper inside modified old skill preserved");
+        Require(File.Exists(At(".agents/skills/new-mod/SKILL.md")), "New renamed skill deployed");
+
+        var doctor = PortableEngine.Diagnose(p, p, "design", ["codex"], shared: false);
+        Require(doctor.Rows.Any(r => r.Status == Health.Attention && r.Name.Contains("shared-skill")),
+            "Doctor reports duplicate skill name conflict");
+        Console.WriteLine("PASS skill migration cleanup, optional retention, folder protection, duplicate detection and rollback");
     }
     finally { root.Delete(true); }
 }

@@ -132,6 +132,7 @@ public partial class MainWindow : Window
     private enum DeploymentOutcome { Running, Complete, Attention, Failed }
     private DeploymentOutcome _resultOutcome = DeploymentOutcome.Running;
     private int _appliedChanges, _resultFollowups;
+    private SkillDeploySummary? _resultSkillSummary;
     private string? _resultError;
     private PortableTransaction? _shownReview;
     private sealed record ReviewChange(string Action, string Name);
@@ -668,7 +669,12 @@ public partial class MainWindow : Window
         if (_resultFollowups > 0) details.Add($"保留或跳过 {_resultFollowups} 项");
         if (_failedSetups.Length > 0) details.Add($"{_failedSetups.Length} 个工具未初始化");
         else if (_attemptedSetups.Length > 0) details.Add($"已初始化 {_attemptedSetups.Length} 个工具");
-        ReportDescription.Text = string.Join("  ·  ", details);
+        var summaryLine = string.Join("  ·  ", details);
+        if (_resultSkillSummary is { } skills)
+        {
+            summaryLine += $"\n新增技能 {skills.Added} 个 · 更新技能 {skills.Updated} 个 · 清理历史版本 {skills.Cleaned} 个 · 存在本地修改，已跳过 {skills.SkippedModified} 个 · 同名技能冲突 {skills.DuplicateConflicts} 个";
+        }
+        ReportDescription.Text = summaryLine;
         var clients = _plan == null ? "" : string.Join("、", _adapters.Values
             .Where(client => _plan.Tools.Contains(client.Id)).Select(client => client.Label));
         var use = clients.Length > 0 ? $"重新打开 {clients}，在此项目中使用新配置。" : "重新打开 AI 客户端，在此项目中使用新配置。";
@@ -691,6 +697,8 @@ public partial class MainWindow : Window
         var overwrite = _conflictChoices.Values.Count(x => x.IsChecked == true);
         if (overwrite > 0) totals.Add($"覆盖 {overwrite} 项");
         if (kept > 0) totals.Add($"保留本机 {kept} 项");
+        if (plan.SkillSummary is { Cleaned: > 0 } cleanedSummary) totals.Add($"清理历史版本 {cleanedSummary.Cleaned} 个");
+        if (plan.SkillSummary is { DuplicateConflicts: > 0 } dupSummary) totals.Add($"同名技能冲突 {dupSummary.DuplicateConflicts} 个");
         if (plan.Manual.Count > 0) totals.Add($"需手工处理 {plan.Manual.Count} 项");
 
         ReportDescription.Text = string.Join("  ·  ", totals);
@@ -987,6 +995,7 @@ public partial class MainWindow : Window
         if (!apply) { plan.Checked = null; _previewPlanId = null; ShowReview(null); }
         _resultOutcome = DeploymentOutcome.Running;
         _appliedChanges = _resultFollowups = 0;
+        _resultSkillSummary = null;
         _resultError = null;
         McpHealthText.Text = "";
         McpHealthText.Visibility = Visibility.Collapsed;
@@ -1017,6 +1026,7 @@ public partial class MainWindow : Window
                     detail: changeTotal > 0 ? $"正在应用 {changeTotal} 项配置与文件变更…" : "正在校验并记录本地部署状态…", phase: 2);
                 var result = await CliBridge.ApplyAsync(plan, planId, approved);
                 lines.AddRange(result.Log);
+                _resultSkillSummary = result.SkillSummary;
                 _attemptedSetups = AutomaticSetups(snapshot);
                 if (_attemptedSetups.Length > 0)
                 {
@@ -1827,6 +1837,7 @@ public partial class MainWindow : Window
         _partialResult = state == "partial";
         _resultFollowups = _partialResult ? 1 : 0;
         _appliedChanges = state == "failed" ? 0 : 6;
+        _resultSkillSummary = null;
         _attemptedSetups = state == "failed" ? [] :
             [new("fixture", "资源检查工具", "internal/example.cmd", [], ["target"], "setup-id", null)];
         _failedSetups = _partialResult ? _attemptedSetups : [];

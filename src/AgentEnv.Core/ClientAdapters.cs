@@ -12,8 +12,10 @@ namespace AgentEnv;
 
 internal enum McpShape { None, JsonStdio, OpenCodeJson, CodexToml, JsonHttp, OpenCodeV2Json }
 internal sealed record ClientAdapter(string Id, string Label, string Skills, string Mcp, McpShape Shape, string Rules,
-    string? AlternateMcpPath, bool BuiltIn, string? Logo, IMcpClientCodec? Codec, bool Preferred, int Order)
+    string? AlternateMcpPath, bool BuiltIn, string? Logo, IMcpClientCodec? Codec, bool Preferred, int Order,
+    string[]? LegacySkills = null)
 {
+    internal string[] LegacySkillRoots => LegacySkills ?? Array.Empty<string>();
     internal string Key => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", Skills, Mcp, Shape.ToString(), Rules, AlternateMcpPath ?? ""))));
 
@@ -32,7 +34,7 @@ internal static class ClientAdapters
     };
     private sealed record Descriptor(int Schema, string Id, string Label, string SkillsDir,
                 string? McpPath, string? McpFormat, string? RulesPath, string? AlternateMcpPath,
-        string? Codec, int? Order, bool? Preferred);
+        string? Codec, int? Order, bool? Preferred, string[]? LegacySkillsDirs = null);
     private static readonly Lazy<IReadOnlyDictionary<string, ClientAdapter>> BuiltInEntries = new(() =>
     {
         const string prefix = "AgentEnv.Clients.";
@@ -114,7 +116,7 @@ internal static class ClientAdapters
 
         if (!builtIn)
         {
-            if (d.Codec != null || d.Order != null || d.Preferred != null)
+            if (d.Codec != null || d.Order != null || d.Preferred != null || d.LegacySkillsDirs != null)
                 throw new InvalidDataException("外部清单只能使用框架内置的声明式格式，不能加载或指定编译期模块。");
             const string Prefix = @"\.[a-z0-9][a-z0-9_-]{0,47}";
             static bool InNamespace(string path, string tail) =>
@@ -127,8 +129,18 @@ internal static class ClientAdapters
                     !InNamespace(d.AlternateMcpPath, "mcp[.]jsonc") || d.AlternateMcpPath != d.McpPath + "c")))
                 throw new InvalidDataException("路径必须是允许的项目级 Agent 配置位置，不能指向项目外或业务目录。");
         }
+        var legacySkills = (d.LegacySkillsDirs ?? Array.Empty<string>())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        foreach (var legacy in legacySkills)
+        {
+            if (legacy.Equals(d.SkillsDir, StringComparison.OrdinalIgnoreCase) ||
+                !Regex.IsMatch(legacy, @"^\.[a-z0-9][a-z0-9_-]{0,47}/skills$", RegexOptions.CultureInvariant))
+                throw new InvalidDataException($"内置模块历史技能目录无效：{legacy}");
+        }
         return new(d.Id!, d.Label, d.SkillsDir!, d.McpPath ?? "", shape, d.RulesPath ?? "",
                         d.AlternateMcpPath, builtIn, logo, McpCodecs.Resolve(shape, d.Codec),
-            d.Preferred ?? false, d.Order ?? int.MaxValue);
+            d.Preferred ?? false, d.Order ?? int.MaxValue, legacySkills);
     }
 }

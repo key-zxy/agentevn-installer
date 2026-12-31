@@ -153,6 +153,8 @@ internal static partial class PortableEngine
                 CopyTree(source, units[id], $"agentenv/.deployment-state/remote-mcp/{id}", generated);
         }
         var protectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var preservedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removalEdits = new List<FileEdit>();
         const string specHelp = "先把该规范合并到对应环境源目录，再重新检查。";
         foreach (var item in generated.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
@@ -173,28 +175,10 @@ internal static partial class PortableEngine
                     manual.Add(new(marker, null, "额外的本地规范未受部署器管理，原样保留。", specHelp));
             }
         }
-        bool PreserveExistingConfig(string path) => path == "agentenv/config.yaml";
-        // Shared skill roots are selected if any of their clients is selected.
-        var selectedRoots = effective.Select(id => catalog[id].Skills).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var retainedRoots = catalog.Values.Select(a => a.Skills).Where(dir => dir.Length > 0 &&
-            (previous.Role == plan.Role || !selectedRoots.Contains(dir))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        bool PreserveUnselectedClientSkill(string path) =>
-            retainedRoots.Any(dir => path.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase));
-        foreach (var old in previous.Files.Where(x => !generated.ContainsKey(x.Key)))
-        {
-            // Disabled optional skills remain until a role switch; never remove hand edits.
-            if (PreserveExistingConfig(old.Key) || PreserveUnselectedClientSkill(old.Key)) continue;
-            var before = Read(plan.Root, old.Key);
-            if (before == null) continue;
-            if (Digest(before) != old.Value)
-            {
-                protectedFiles.Add(old.Key);
-                manual.Add(new(old.Key, null, "新环境不再包含此文件，但本机已有修改，不会自动删除。",
-                    "先迁移或归档本地修改，再手动处理旧文件并重新检查。"));
-                continue;
-            }
-            edits.Add(new(old.Key, before, null));
-        }
+        PlanHistoricalRemovals(
+            plan.Root, previous, generated, catalog, effective, plan.Role, opt, chosen,
+            removalEdits, protectedFiles, preservedFiles, manual,
+            out var selectedActiveRoots, out var allSkillRoots);
 
         var rules = Normalize(string.Join("\n\n", roles.SelectMany(role => new[] { "agents.common.md", "agents.role.md" }
             .Select(name => Read(source, PromptPath(source, role, name)))
@@ -248,8 +232,7 @@ internal static partial class PortableEngine
         if (framework.Length != 0) state.RoleVersions[plan.Role] = framework;
         foreach (var kv in generated) state.Files[kv.Key] = Digest(kv.Value);
         foreach (var item in previous.Files.Where(kv => !state.Files.ContainsKey(kv.Key) &&
-            (protectedFiles.Contains(kv.Key) || PreserveExistingConfig(kv.Key) ||
-             PreserveUnselectedClientSkill(kv.Key))))
+            (protectedFiles.Contains(kv.Key) || preservedFiles.Contains(kv.Key))))
             state.Files[item.Key] = item.Value;
         foreach (var tool in effective)
             PrepareClientMcp(plan.Root, catalog[tool], mcp, previous, state, edits, manual, recoveries, watch,
@@ -257,8 +240,22 @@ internal static partial class PortableEngine
         if (!selectedMcp.IsSubsetOf(mcpOverrides.Select(item => item.Key)))
             throw new InvalidDataException("所选 MCP 替换不存在或已不安全，请取消选择并重新检查。");
 
+        // Apply historical deletions only after all new/updated files, rules, and MCP configs are written.
+        edits.AddRange(removalEdits);
+
+        var plannedDeletions = removalEdits.Select(e => e.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var defaultKeptConflicts = conflicts.Select(e => e.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var duplicateSkills = DetectDuplicateSkills(plan.Root, catalog, effective, generated, plannedDeletions, defaultKeptConflicts);
+        foreach (var dup in duplicateSkills)
+            manual.Add(DuplicateSkillToManualIssue(dup));
+        var skillSummary = SummarizeSkillDeployment(
+            previous, state,
+            edits.Where(e => !defaultKeptConflicts.Contains(e.Relative)),
+            protectedFiles, defaultKeptConflicts, selectedActiveRoots, allSkillRoots, duplicateSkills);
+
         foreach (var edit in edits) log($"{(edit.After == null ? "移除" : edit.Before == null ? "新增" : "更新")}  {edit.Relative}");
         log($"{roles[1].Label} · {chosen.Count} 项技能 · {mcp.Count} 个 MCP · {tools.Count} 个本地工具副本；不会启动工具或安装运行依赖。");
+        log($"技能汇总：新增 {skillSummary.Added} · 更新 {skillSummary.Updated} · 清理历史版本 {skillSummary.Cleaned} · 本地修改已跳过 {skillSummary.SkippedModified} · 同名技能冲突 {skillSummary.DuplicateConflicts}");
         var stateBefore = Read(plan.Root, StatePath);
         var stateAfter = JsonSerializer.SerializeToUtf8Bytes(state, Json);
         // Keep a snapshot even when the full-target receipt would otherwise be unchanged.
@@ -272,6 +269,12 @@ internal static partial class PortableEngine
         {
             Manual = manual, Recoveries = recoveries, Watch = watch, Baseline = previous,
             CapabilityChanges = SummarizeChanges(edits, conflicts, previous, state, registrations),
+            SkillSummary = skillSummary,
+            ProtectedFiles = protectedFiles,
+            SelectedSkillRoots = selectedActiveRoots,
+            AllSkillRoots = allSkillRoots,
+            Catalog = catalog,
+            SelectedClients = effective,
             McpOverrides = mcpOverrides, McpBackups = mcpBackups, ToolSetups = setups,
             Inventory = specs.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(x => new InventoryItem(CapabilityKind.Spec, x.Key, x.Key, "同步项目规范", []))
