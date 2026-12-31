@@ -616,8 +616,28 @@
         </StackPanel>
        </Border>
        <StackPanel Margin="15,12,15,12">
-        <TextBlock x:Name="ToolSetupStatus" Style="{StaticResource Secondary}" FontSize="13" TextWrapping="Wrap"/>
-        <Button x:Name="RetryToolSetupButton" Content="重试失败的初始化" Click="RetryToolSetup" Margin="0,10,0,0"
+        <ItemsControl x:Name="ToolSetupRows" AutomationProperties.Name="工具初始化结果列表">
+         <ItemsControl.ItemTemplate>
+          <DataTemplate>
+           <Border Background="{Binding RowBg}" BorderBrush="{Binding RowBorder}" BorderThickness="1"
+                   CornerRadius="6" Padding="10,7" Margin="0,0,0,6">
+            <DockPanel LastChildFill="True">
+             <Border DockPanel.Dock="Left" Background="{Binding BadgeBg}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1"
+                     CornerRadius="4" Padding="7,1" Margin="0,1,10,0" VerticalAlignment="Top" MinWidth="44">
+              <TextBlock Text="{Binding StatusTag}" Foreground="{Binding BadgeInk}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+             </Border>
+             <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{Binding Title}" Foreground="{Binding TitleInk}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailInk}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                         Visibility="{Binding DetailVisibility}"/>
+             </StackPanel>
+            </DockPanel>
+           </Border>
+          </DataTemplate>
+         </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock x:Name="ToolSetupStatus" Visibility="Collapsed" TextWrapping="Wrap"/>
+        <Button x:Name="RetryToolSetupButton" Content="重试失败的初始化" Click="RetryToolSetup" Margin="0,4,0,0"
                 Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Visibility="Collapsed"/>
        </StackPanel>
       </StackPanel>

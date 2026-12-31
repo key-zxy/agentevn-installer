@@ -31,8 +31,11 @@ internal static class PythonToolSetup
             }
             var (code, error) = await ExecuteAsync(python,
                 new[] { "-I", "-B", "-X", "utf8", "-u", script }.Concat(setup.Arguments), root, limit.Token, interactive: true, skillOutput: skillOutput).ConfigureAwait(false);
-            return code == 0 ? new(setup.Id, true, "初始化完成。", setup.FollowUp)
-                : new(setup.Id, false, $"Python 初始化退出码 {code}。{error}", null);
+            if (code == 0) return new(setup.Id, true, "初始化完成。", setup.FollowUp);
+            var detail = string.IsNullOrWhiteSpace(error)
+                ? $"Python 初始化失败（退出码 {code}）。"
+                : $"{error.Trim()}（退出码 {code}）";
+            return new(setup.Id, false, detail, null);
         }
         catch (OperationCanceledException)
         {

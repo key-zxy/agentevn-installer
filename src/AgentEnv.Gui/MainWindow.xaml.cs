@@ -46,6 +46,70 @@ public partial class MainWindow : Window
     }
     private sealed record InventoryRowItem(string Title, string Id, string Action, string Ink, string Tint, string Outline);
     private sealed record LogRowItem(string Tag, string Text, string Ink, string TextInk, string BadgeBg, string BadgeBorder, string RowBg);
+    private sealed record ToolSetupRowItem(
+        string Id, string StatusTag, string Title, string Detail,
+        string BadgeBg, string BadgeBorder, string BadgeInk,
+        string RowBg, string RowBorder, string TitleInk, string DetailInk)
+    {
+        public Visibility DetailVisibility => string.IsNullOrWhiteSpace(Detail) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private readonly List<ToolSetupRowItem> _setupRows = new();
+
+    private static string CleanSetupTitle(string label)
+    {
+        var trimmed = (label ?? "").Trim();
+        return trimmed.StartsWith("初始化 ", StringComparison.Ordinal) ? trimmed["初始化 ".Length..].Trim() : trimmed;
+    }
+
+    private static string CompactSuccessDetail(string? message)
+    {
+        var text = (message ?? "").Trim();
+        if (text.Length == 0 || text is "初始化完成。" or "初始化完成") return "已完成";
+        if (text.StartsWith("初始化完成。", StringComparison.Ordinal))
+            text = text["初始化完成。".Length..].Trim();
+        else if (text.StartsWith("初始化完成", StringComparison.Ordinal))
+            text = text["初始化完成".Length..].Trim('：', ':', ' ', '。');
+        return text.TrimEnd('。');
+    }
+
+    private static ToolSetupRowItem MakeToolSetupRow(string id, string label, string state, string detail)
+    {
+        var title = CleanSetupTitle(label);
+        return state switch
+        {
+            "ok" => new(id, "成功", title, CompactSuccessDetail(detail),
+                "#ECFDF5", "#A7F3D0", "#047857",
+                "#F4FDF9", "#D1FAE5", "#065F46", "#047857"),
+            "running" => new(id, "进行中", title, string.IsNullOrWhiteSpace(detail) ? "正在初始化…" : detail,
+                "#EFF6FF", "#93C5FD", "#2563EB",
+                "#F4F8FF", "#DBEAFE", "#1E3A8A", "#2563EB"),
+            _ => new(id, "失败", title, string.IsNullOrWhiteSpace(detail) ? "初始化失败，请查看详细日志。" : detail.Trim(),
+                "#FEF2F2", "#FCA5A5", "#B91C1C",
+                "#FFF5F5", "#FECACA", "#991B1B", "#991B1B")
+        };
+    }
+
+    private void UpsertToolSetupRow(ToolSetupRowItem item)
+    {
+        var idx = _setupRows.FindIndex(r => r.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0) _setupRows[idx] = item;
+        else _setupRows.Add(item);
+        RefreshToolSetupView();
+    }
+
+    private void ClearToolSetupRows()
+    {
+        _setupRows.Clear();
+        RefreshToolSetupView();
+    }
+
+    private void RefreshToolSetupView()
+    {
+        ToolSetupRows.ItemsSource = _setupRows.ToArray();
+        ToolSetupStatus.Text = string.Join(Environment.NewLine, _setupRows.Select(r =>
+            string.IsNullOrWhiteSpace(r.Detail) ? $"[{r.StatusTag}] {r.Title}" : $"[{r.StatusTag}] {r.Title}：{r.Detail}"));
+    }
 
     private void SetLogLines(IEnumerable<string> lines, bool isError = false)
     {
@@ -721,7 +785,7 @@ public partial class MainWindow : Window
             "\n" + (item.Clients.Length == 0 ? "所选客户端不会自动注册此项" : "适用客户端：" + string.Join("、", item.Clients))).ToArray();
         _conflictChoices.Clear();
 
-        ToolSetupStatus.Text = "";
+        ClearToolSetupRows();
         _attemptedSetups = Array.Empty<ToolSetupPlan>();
         _failedSetups = Array.Empty<ToolSetupPlan>();
         _mcpChoices.Clear();
@@ -1068,9 +1132,9 @@ public partial class MainWindow : Window
         finally { _wizard.IsBusy = false; Render(); }
     }
 
-    private async Task RunToolSetups(string root, ToolSetupPlan[] steps)
+    private async Task RunToolSetups(string root, ToolSetupPlan[] steps, bool preserveExisting = false)
     {
-        var done = new List<string>();
+        if (!preserveExisting) ClearToolSetupRows();
         var failed = new List<ToolSetupPlan>();
         for (var i = 0; i < steps.Length; i++)
         {
@@ -1078,7 +1142,7 @@ public partial class MainWindow : Window
             var pct = 65.0 + 30.0 * i / Math.Max(1, steps.Length);
             SetProgress($"正在初始化工具：{step.Label}（{i + 1} / {steps.Length}）", percent: pct,
                 detail: step.Description ?? "执行工具初始化脚本中…", phase: 3);
-            ToolSetupStatus.Text = string.Join(Environment.NewLine, done.Append($"正在初始化 {step.Label}……"));
+            UpsertToolSetupRow(MakeToolSetupRow(step.Id, step.Label, "running", "正在初始化…"));
             using var cts = new CancellationTokenSource();
             _toolSetupCts = cts;
             HideToolSetupPrompt();
@@ -1090,13 +1154,13 @@ public partial class MainWindow : Window
                     onPrompt: prompt => Dispatcher.Invoke(() => ApplyToolSetupPrompt(step, prompt)),
                     bindInput: writer => _sendToolSetupInput = writer,
                     cts.Token);
-                done.Add($"{step.Label}：{outcome.Message}" + (outcome.FollowUp is { } note ? " " + note : ""));
+                UpsertToolSetupRow(MakeToolSetupRow(step.Id, step.Label, outcome.Ok ? "ok" : "error", outcome.Message));
                 if (!outcome.Ok) failed.Add(step);
             }
             catch (Exception ex)
             {
                 failed.Add(step);
-                done.Add($"{step.Label} 未初始化：{ex.Message}");
+                UpsertToolSetupRow(MakeToolSetupRow(step.Id, step.Label, "error", ex.Message));
             }
             finally
             {
@@ -1107,7 +1171,7 @@ public partial class MainWindow : Window
             }
         }
         _failedSetups = failed.ToArray();
-        ToolSetupStatus.Text = string.Join(Environment.NewLine, done);
+        RefreshToolSetupView();
     }
 
     private void ApplyToolSetupPrompt(ToolSetupPlan step, ToolSetupPrompt prompt)
@@ -1480,7 +1544,7 @@ public partial class MainWindow : Window
         Render();
         try
         {
-            await RunToolSetups(_plan.Root, _failedSetups);
+            await RunToolSetups(_plan.Root, _failedSetups, preserveExisting: true);
             UpdateSetupResultTitle();
         }
         finally { _wizard.IsBusy = false; Render(); }
@@ -1841,7 +1905,12 @@ public partial class MainWindow : Window
         _attemptedSetups = state == "failed" ? [] :
             [new("fixture", "资源检查工具", "internal/example.cmd", [], ["target"], "setup-id", null)];
         _failedSetups = _partialResult ? _attemptedSetups : [];
-        ToolSetupStatus.Text = _partialResult ? "资源检查工具：未找到所需的 Python 环境。" : "资源检查工具：初始化完成。";
+        ClearToolSetupRows();
+        if (state != "failed")
+        {
+            UpsertToolSetupRow(MakeToolSetupRow("fixture", "资源检查工具", _partialResult ? "error" : "ok",
+                _partialResult ? "未找到所需的 Python 环境。" : "初始化完成。"));
+        }
         ShowManual(_partialResult ? [new(".codex/config.toml", null, "按你的选择保留本机版本。", "")] : [], true);
         _plan.Checked = new(_root!, [], []) { Inventory = [new(CapabilityKind.Mcp, "example", "示例 MCP", "注册", [])] };
         if (state == "failed")
@@ -1859,12 +1928,14 @@ public partial class MainWindow : Window
         ShowResultPageForPreview("complete");
         if (ReportTitle.Text != "部署完成" || !ReportDescription.Text.Contains("已处理 6 项") ||
             !ResultNextHint.Text.Contains("重新打开") || ResultDiagnosticsPanel.IsVisible || !ToolSetupPanel.IsVisible ||
+            ToolSetupRows.Items.Count != 1 || ((ToolSetupRowItem)ToolSetupRows.Items[0]).StatusTag != "成功" ||
             ManualArea.IsVisible || NextButton.Content as string != "关闭")
             throw new InvalidOperationException("完整部署的结果页状态不正确。");
         ShowResultPageForPreview("partial");
         if (ReportTitle.Text != "部分部署完成" || !ReportDescription.Text.Contains("保留或跳过 1 项") ||
             !ReportDescription.Text.Contains("1 个工具未初始化") || !RetryToolSetupButton.IsVisible ||
-            !ToolSetupPanel.IsVisible || !ManualArea.IsVisible)
+            !ToolSetupPanel.IsVisible || ToolSetupRows.Items.Count != 1 ||
+            ((ToolSetupRowItem)ToolSetupRows.Items[0]).StatusTag != "失败" || !ManualArea.IsVisible)
             throw new InvalidOperationException("部分部署时应列出跳过项和可重试的工具。");
         _failedSetups = [];
         UpdateSetupResultTitle();
